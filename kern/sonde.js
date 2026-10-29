@@ -205,7 +205,7 @@ function sondeNetz(G, S, w, dt, log, R = Math.random) {
     } else if (n.rolle === 'pionier') {
       n.t += dt;
       if (n.t > 80 / eff) {
-        const ziele = s.nb.filter(j => !bySys[j]).sort((a, b) => G.systems[a].danger - G.systems[b].danger || R() - 0.5);
+        const ziele = s.nb.filter(j => !bySys[j] && !ernterHat(S, j)).sort((a, b) => G.systems[a].danger - G.systems[b].danger || R() - 0.5);
         const k = sondeKosten(w);
         if (!ziele.length) { n.t = 80 / eff - 20; continue; }
         if (S.lager.metall < k.metall || S.lager.kristall < k.kristall) { n.t = 80 / eff - 10; continue; }
@@ -233,4 +233,82 @@ function sondeNetz(G, S, w, dt, log, R = Math.random) {
   // Funksprüche der Klone
   S.funkT -= dt;
   if (S.funkT <= 0 && S.nodes.length) { S.funkT = 50 + R() * 50; const n = S.nodes[Math.floor(R() * S.nodes.length)]; log(SONDE_FUNK[Math.floor(R() * SONDE_FUNK.length)](n.name), '#b8a4ff'); }
+}
+
+// =====================================================================
+// DIE ERNTER – eine fremde Sondenart, die Systeme besetzt und abert.
+// Sie rücken nur vor, solange die Sonde im All ist (diese Funktion läuft nur dort).
+// =====================================================================
+const ERNTER_START = 600; // Sekunden im All, spätestens dann tauchen sie auf (oder ab 3 Klonen)
+const ernterHat = (S, i) => !!(S.ernter && S.ernter.sys.includes(i));
+const ernterAngriff = (S, i) => S.ernter && S.ernter.angriffe.find(a => a.sys === i);
+function ernterInit(G, S) {
+  if (S.ernter) return;
+  // Ursprung: möglichst weit weg von Sol, kein schwarzes Loch und nicht das Piratennest
+  const far = G.systems.filter(s => s.i && s.special !== 'nest' && s.special !== 'loch').sort((a, b) => b.hops - a.hops || b.x - a.x);
+  S.ernter = { an: false, sys: [], ursprung: far[0].i, t: 0, mutter: 1500, mutterMax: 1500, angriffe: [], besiegt: false, befreit: 0 };
+}
+function ernterStufe(S) { return Math.min(4, 1 + Math.floor(S.ernter.sys.length / 6)); }
+// Ausbreitung und Angriffe. ereignis(text, farbe, art) meldet etwas; art 'notruf' oder 'verloren' für Banner
+function ernterTick(G, S, w, dt, log, R = Math.random) {
+  ernterInit(G, S);
+  const E = S.ernter; if (E.besiegt) return;
+  if (!E.an) {
+    if (S.time < ERNTER_START && S.nodes.length < 3) return;
+    E.an = true; E.sys = [E.ursprung]; E.t = 0;
+    log(`Unbekannte Signale aus ${G.systems[E.ursprung].name}! Etwas erntet dort die Planeten leer. Wir nennen sie: die Ernter.`, '#c58bff', 'ankunft');
+    return;
+  }
+  // Laufende Angriffe auf Klone. Ist die Sonde vor Ort und kämpft, steht die Uhr.
+  for (const a of E.angriffe.slice()) {
+    if (!a.kampf) a.t -= dt;
+    if (a.t <= 0 || a.hp <= 0) ernterNimmt(G, S, a, log);
+  }
+  if (!E.sys.length) return;
+  E.t += dt;
+  const takt = Math.max(55, 120 - E.sys.length * 2);
+  if (E.t < takt) return;
+  E.t = 0;
+  const rand = [...new Set(E.sys.flatMap(i => G.systems[i].nb))].filter(j => !E.sys.includes(j) && !ernterAngriff(S, j) && G.systems[j].special !== 'nest');
+  if (!rand.length) return;
+  const z = rand[Math.floor(R() * rand.length)], zs = G.systems[z], node = S.nodes.find(n => n.sys === z);
+  if (node) {
+    if (node.rolle === 'wache' && R() < 0.3 + 0.12 * w.effizienz) { log(`${node.name} hat in ${zs.name} einen Angriff der Ernter abgewehrt!`, '#7dffb0'); return; }
+    E.angriffe.push({ sys: z, t: 150, max: 150, hp: 100, kampf: false });
+    log(`NOTRUF von ${node.name} aus ${zs.name}: Die Ernter greifen an! Spring hin und hilf – du hast 2:30 Minuten.`, '#ff5a6a', 'notruf');
+  } else {
+    E.sys.push(z);
+    log(`Die Ernter haben ${zs.name} besetzt.`, '#c58bff');
+  }
+}
+function ernterNimmt(G, S, a, log) {
+  const E = S.ernter, i = S.nodes.findIndex(n => n.sys === a.sys);
+  E.angriffe = E.angriffe.filter(x => x !== a);
+  if (i >= 0) { const n = S.nodes[i]; S.nodes.splice(i, 1); log(`${n.name} in ${G.systems[a.sys].name} ist verloren. Die Ernter haben das System übernommen.`, '#ff5a6a', 'verloren'); }
+  if (!E.sys.includes(a.sys)) E.sys.push(a.sys);
+}
+function ernterFrei(G, S, i, log) {
+  const E = S.ernter; E.sys = E.sys.filter(j => j !== i); E.befreit++;
+  log(`${G.systems[i].name} ist von den Erntern befreit!`, '#7dffb0', 'befreit');
+}
+
+// =====================================================================
+// AUFTRÄGE auf Marktplaneten: Lieferung oder Kopfgeld (Türen kommen aus dem Kreis der Spiele)
+// =====================================================================
+function sondeAngebot(G, S, sysI, R = Math.random) {
+  const hops = G.systems.map(() => Infinity); hops[sysI] = 0; const q = [sysI];
+  while (q.length) { const i = q.shift(); for (const j of G.systems[i].nb) if (hops[j] === Infinity) { hops[j] = hops[i] + 1; q.push(j); } }
+  const pick = a => a[Math.floor(R() * a.length)];
+  const lieferZiele = G.systems.filter(s => hops[s.i] >= 1 && hops[s.i] <= 4 && s.planets.some(p => p.market) && !ernterHat(S, s.i));
+  if (lieferZiele.length && R() < 0.6) {
+    const z = pick(lieferZiele), ware = pick(SONDE_WAREN.slice(2)), menge = 6 + Math.floor(R() * 10), h = hops[z.i];
+    return { typ: 'liefer', sys: z.i, ware: ware.id, menge, lohn: Math.round(menge * ware.base * (0.55 + 0.3 * h) / 10) * 10, frist: 200 + h * 110,
+      text: `${menge} ${ware.name} nach ${z.name} bringen` };
+  }
+  // Kopfgeld nur dort, wo auch Feinde sind (keine Wache im System)
+  const kopfZiele = G.systems.filter(s => hops[s.i] <= 3 && (s.danger >= 1 || ernterHat(S, s.i)) && s.special !== 'nest' && !S.nodes.some(n => n.sys === s.i && n.rolle === 'wache'));
+  if (!kopfZiele.length) return null;
+  const z = pick(kopfZiele), feind = ernterHat(S, z.i) ? 'drohne' : 'pirat', anzahl = 3 + Math.floor(R() * 4);
+  return { typ: 'kopf', sys: z.i, feind, anzahl, n: 0, lohn: Math.round(anzahl * (60 + z.danger * 25) * (feind === 'drohne' ? 1.5 : 1) / 10) * 10, frist: 480,
+    text: `Kopfgeld: ${anzahl} ${feind === 'drohne' ? 'Ernter-Drohnen' : 'Piraten'} in ${z.name}` };
 }

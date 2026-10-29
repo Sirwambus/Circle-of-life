@@ -968,20 +968,27 @@ function showMap() {
   if (kreis.mode() === 'cat') { const s = kreis.sel(); renderInfo(s.g, s.l, false); } else renderCategory(kreis.cat());
   fitView();
 }
-function startLevel(g, l) {
+// tuerCb: wenn ein Spiel als Tür im All gestartet wird, geht es danach zurück zur Sonde
+let tuerCb = null;
+function startLevel(g, l, cb) {
+  tuerCb = cb || null;
   gi = g; li = l; world = GAMES[g].make(catOf(GAMES[g]).color, l);
   phase = 'intro'; pt = 0;
   stage.classList.remove('kreis'); mapCv.hidden = true; cv.hidden = false; btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Zum Kreis'; btnSonde.hidden = true; sondeUi(false);
   Klang.setLevel(GAMES[g].name === 'Takt' ? 0 : 0.35);
   renderInfo(g, l, true); fitView();
 }
-btnKreis.addEventListener('click', () => { showMap(); btnKreis.blur(); });
+btnKreis.addEventListener('click', () => { if (tuerCb && phase !== 'raum') return tuerZurueck(false); showMap(); btnKreis.blur(); });
+function tuerZurueck(ok) { const cb = tuerCb; tuerCb = null; showRaum(); cb(ok); }
 btnSonde.addEventListener('click', () => { showRaum(); btnSonde.blur(); });
 $('btnInfo').addEventListener('click', () => { document.body.classList.toggle('infoOpen'); $('btnInfo').blur(); });
 
 /* ---------- Die Sonde im All ---------- */
 const skillOf = id => GAMES.reduce((a, g, i) => a + (g.cat === id ? doneOf(i) : 0), 0);
-const raum = makeRaum({ cats: CATS, skill: skillOf, onKreis: () => showMap(), stick: () => stick });
+const raum = makeRaum({ cats: CATS, skill: skillOf, onKreis: () => showMap(), stick: () => stick,
+  // Für Türen im All: alle Spiele mit ihrem nächsten offenen Level
+  spiele: () => GAMES.map((g, i) => ({ i, name: g.name, cat: g.cat, open: Math.min(doneOf(i), LEVELS - 1) })),
+  spiel: (g, l, cb) => startLevel(g, l, cb) });
 let raumUiT = 0;
 function sondeUi(on) { document.body.classList.toggle('raum', on); $('sondeBtns').hidden = !on; $('slog').hidden = !on; $('snetz').hidden = !on; }
 function showRaum() {
@@ -997,7 +1004,9 @@ function renderRaum(full) {
   const k = st.kosten, L = st.lager;
   $('wrule').textContent = `Netz: ${st.netz} von ${st.total} Systemen, ${st.klone} Klone. Netzlager: ${Math.floor(L.metall)} Metall, ${Math.floor(L.kristall)} Kristall, ${Math.floor(L.credits)} Credits. `
     + `Replizieren kostet ${k.metall} Metall, ${k.kristall} Kristall und ${k.fuel} Treibstoff. `
-    + `Waffe: ${st.waffe.name} (${st.waffe.text}). Freigeschaltet: ${st.waffen.map(x => x.name).join(', ')}.`;
+    + `Waffe: ${st.waffe.name} (${st.waffe.text}). Freigeschaltet: ${st.waffen.map(x => x.name).join(', ')}.`
+    + (st.ernter.an ? (st.ernter.besiegt ? ' Die Ernter sind besiegt.' : ` Die Ernter halten ${st.ernter.sys.length} Systeme.`) : '')
+    + (st.auftraege.length ? ` Aufträge: ${st.auftraege.join(' · ')}.` : '');
   $('slog').innerHTML = st.log.slice().reverse().map(e => `<p style="--c:${e.col}">${esc(e.text)}</p>`).join('');
   const RF = { bergbau: '#ffd23f', handel: '#2fd4a5', wache: '#ff6b9a', pionier: '#9b6bff' };
   const netzHtml = `<table><caption>Netz · alle Sonden</caption><tr><th>Nr</th><th>Name</th><th>System</th><th>Aufgabe</th><th>Leistung</th></tr>`
@@ -1016,7 +1025,7 @@ btnKlang.addEventListener('click', () => { const on = Klang.toggle(); btnKlang.s
 function update(dt) {
   if (phase === 'raum') { raum.update(dt); raumUiT -= dt; if (raumUiT <= 0 && phase === 'raum') { raumUiT = 0.5; renderRaum(false); } }
   else if (phase === 'map') { if (pressed.kreis) showRaum(); else kreis.update(dt); }
-  else if (pressed.menu) showMap();
+  else if (pressed.menu) { if (tuerCb) tuerZurueck(false); else showMap(); }
   else if (phase === 'play') {
     stats.time += dt;
     if (pressed.reset) world = GAMES[gi].make(catOf(GAMES[gi]).color, li);
@@ -1030,8 +1039,11 @@ function update(dt) {
     if (pt >= 1) {
       const id = GAMES[gi].id, first = (progress[id] || 0) <= li;
       progress[id] = Math.max(progress[id] || 0, li + 1); saveProgress();
-      kreis.enterCat(CATS.findIndex(c => c.id === GAMES[gi].cat)); kreis.select(gi, Math.min(li + 1, LEVELS - 1)); showMap();
-      if (first) kreis.ignite(gi, li);
+      if (tuerCb) tuerZurueck(true);
+      else {
+        kreis.enterCat(CATS.findIndex(c => c.id === GAMES[gi].cat)); kreis.select(gi, Math.min(li + 1, LEVELS - 1)); showMap();
+        if (first) kreis.ignite(gi, li);
+      }
     }
   }
   Klang.tick();
