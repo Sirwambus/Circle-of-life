@@ -179,15 +179,26 @@ function sondeKlon(G, S, sysI, rolle, R = Math.random) {
   let name = frei.length ? frei[Math.floor(R() * frei.length)] : null;
   for (let k = 2; !name; k++) { const c = SONDE_NAMEN[Math.floor(R() * SONDE_NAMEN.length)] + ' ' + ['', '', 'II', 'III', 'IV', 'V', 'VI'][Math.min(k, 6)]; if (!used.has(c)) name = c; }
   const node = { sys: sysI, nr: S.klone + 1, name, macke: SONDE_MACKEN[Math.floor(R() * SONDE_MACKEN.length)],
-    rolle: rolle || 'bergbau', t: 0, born: S.time };
+    rolle: rolle || 'bergbau', t: 0, born: S.time, xp: 0, stimmung: 1, wunsch: null, wunschT: 150 + R() * 240 };
   S.nodes.push(node);
   return node;
 }
 
+// Klone sammeln Erfahrung (Stufe 1–5) und haben eine Stimmung (0 mürrisch, 1 neutral, 2 froh)
+const SONDE_XP = [0, 10, 30, 60, 100];
+const klonStufe = n => SONDE_XP.filter(x => (n.xp || 0) >= x).length;
+const klonFaktor = n => (1 + 0.15 * (klonStufe(n) - 1)) * [0.7, 1, 1.15][n.stimmung ?? 1];
+const SONDE_STIMMUNG = ['mürrisch', 'zufrieden', 'froh'];
+const SONDE_MUERRISCH = [
+  n => `${n}: Schon wieder Bergbau? Ich wollte heute mal Sterne zählen.`,
+  n => `${n}: Du meldest dich ja nie. Nur so als Hinweis.`,
+  n => `${n}: Ich arbeite. Langsamer als sonst. Rate mal, warum.`,
+  n => `${n}: Ein kleiner Wunsch wäre schön gewesen. Nur einer.`
+];
 // Das Netz arbeitet: Bergbau, Handel, Pioniere, Überfälle, Funksprüche. log(text, farbe) meldet etwas.
 // Was ein Klon pro Minute leistet (dieselben Zahlen nutzt sondeNetz)
 function sondeLeistung(G, S, n, w) {
-  const s = G.systems[n.sys], eff = w.effizienz;
+  const s = G.systems[n.sys], eff = w.effizienz * klonFaktor(n);
   if (n.rolle === 'bergbau') { const b = (s.belt ? 1.6 : 1) * (s.special === 'loch' ? 0.5 : 1); return { metall: 8 * eff * b, kristall: 3 * eff * b, text: `+${Math.round(8 * eff * b)} Metall, +${Math.round(3 * eff * b)} Kristall pro Minute` }; }
   if (n.rolle === 'handel') { const c = (s.planets.some(p => p.market) ? 24 : 6) * eff; return { credits: c, text: `+${Math.round(c)} Credits pro Minute` + (s.planets.some(p => p.market) ? '' : ' (kein Markt hier)') }; }
   if (n.rolle === 'wache') return { text: 'schützt dieses System und die Nachbarn vor Piraten' };
@@ -199,6 +210,7 @@ function sondeNetz(G, S, w, dt, log, R = Math.random) {
   const bySys = {}; for (const n of S.nodes) bySys[n.sys] = n;
   for (const n of S.nodes.slice()) {
     const s = G.systems[n.sys];
+    n.xp = (n.xp || 0) + per * (S.artefakte && S.artefakte.includes('funke') ? 2 : 1);
     if (n.rolle === 'bergbau' || n.rolle === 'handel') {
       const l = sondeLeistung(G, S, n, w);
       S.lager.metall += (l.metall || 0) * per; S.lager.kristall += (l.kristall || 0) * per; S.lager.credits += (l.credits || 0) * per;
@@ -232,7 +244,7 @@ function sondeNetz(G, S, w, dt, log, R = Math.random) {
   }
   // Funksprüche der Klone
   S.funkT -= dt;
-  if (S.funkT <= 0 && S.nodes.length) { S.funkT = 50 + R() * 50; const n = S.nodes[Math.floor(R() * S.nodes.length)]; log(SONDE_FUNK[Math.floor(R() * SONDE_FUNK.length)](n.name), '#b8a4ff'); }
+  if (S.funkT <= 0 && S.nodes.length) { S.funkT = 50 + R() * 50; const n = S.nodes[Math.floor(R() * S.nodes.length)], L = n.stimmung === 0 ? SONDE_MUERRISCH : SONDE_FUNK; log(L[Math.floor(R() * L.length)](n.name), n.stimmung === 0 ? '#ffb38a' : '#b8a4ff'); }
 }
 
 // =====================================================================
@@ -261,7 +273,7 @@ function ernterTick(G, S, w, dt, log, R = Math.random) {
   }
   // Laufende Angriffe auf Klone. Ist die Sonde vor Ort und kämpft, steht die Uhr.
   for (const a of E.angriffe.slice()) {
-    if (!a.kampf) a.t -= dt;
+    if (!a.kampf) a.t -= dt * (S.artefakte && S.artefakte.includes('zeit') ? 0.5 : 1);
     if (a.t <= 0 || a.hp <= 0) ernterNimmt(G, S, a, log);
   }
   if (!E.sys.length) return;
@@ -284,7 +296,7 @@ function ernterTick(G, S, w, dt, log, R = Math.random) {
 function ernterNimmt(G, S, a, log) {
   const E = S.ernter, i = S.nodes.findIndex(n => n.sys === a.sys);
   E.angriffe = E.angriffe.filter(x => x !== a);
-  if (i >= 0) { const n = S.nodes[i]; S.nodes.splice(i, 1); log(`${n.name} in ${G.systems[a.sys].name} ist verloren. Die Ernter haben das System übernommen.`, '#ff5a6a', 'verloren'); }
+  if (i >= 0) { const n = S.nodes[i]; S.nodes.splice(i, 1); (S.gedenken = S.gedenken || []).push({ name: n.name, stufe: klonStufe(n), min: Math.floor((S.time - n.born) / 60), sys: G.systems[a.sys].name }); log(`${n.name} in ${G.systems[a.sys].name} ist verloren. Die Ernter haben das System übernommen.`, '#ff5a6a', 'verloren'); }
   if (!E.sys.includes(a.sys)) E.sys.push(a.sys);
 }
 function ernterFrei(G, S, i, log) {
@@ -311,4 +323,31 @@ function sondeAngebot(G, S, sysI, R = Math.random) {
   const z = pick(kopfZiele), feind = ernterHat(S, z.i) ? 'drohne' : 'pirat', anzahl = 3 + Math.floor(R() * 4);
   return { typ: 'kopf', sys: z.i, feind, anzahl, n: 0, lohn: Math.round(anzahl * (60 + z.danger * 25) * (feind === 'drohne' ? 1.5 : 1) / 10) * 10, frist: 480,
     text: `Kopfgeld: ${anzahl} ${feind === 'drohne' ? 'Ernter-Drohnen' : 'Piraten'} in ${z.name}` };
+}
+
+// =====================================================================
+// DAS GEHEIMNIS DER TÜREN: Ruinen der Erbauer, Fragmente der Geschichte, Artefakte
+// =====================================================================
+const ERBAUER = [
+  { titel: 'Die Erbauer', art: 'resonanz', artName: 'Resonanzkern', artText: 'Deine Waffen richten 30 % mehr Schaden an.',
+    text: 'Vor langer Zeit lebten hier die Erbauer. Sie bauten keine Städte, sondern Türen – zwischen Welten und zwischen Gedanken. Wer durch eine ihrer Türen ging, kam verändert zurück.' },
+  { titel: 'Der Kreis', art: 'karte', artName: 'Sternenkarte der Erbauer', artText: 'Du kennst jetzt alle Sterne der Galaxie und alle Ruinen.',
+    text: 'Die Erbauer übten ihren Geist in Spielen. Reaktion, Gedächtnis, Logik: jede Fähigkeit eine Farbe, jede Farbe ein Strahl. Zusammen ergaben sie einen Kreis.' },
+  { titel: 'Die Gärtner', art: 'schild', artName: 'Gärtnerschild', artText: 'Dein Schild ist 50 % stärker und lädt schneller.',
+    text: 'Um ihre Welten zu pflegen, schufen die Erbauer Gärtner: Sonden, die ernten, wo etwas überreif ist, und säen, wo etwas fehlt. Die Gärtner kannten nur eine Regel: Wartet auf uns.' },
+  { titel: 'Die letzte Reise', art: 'zeit', artName: 'Zeitlinse', artText: 'Notrufe deiner Klone laufen nur noch halb so schnell ab.',
+    text: 'Eines Tages gingen die Erbauer durch eine letzte, große Tür. Niemand weiß, wohin. Die Gärtner warteten. Jahrtausende lang.' },
+  { titel: 'Der Hunger', art: 'tarn', artName: 'Tarnschleier', artText: 'Piraten und Drohnen bemerken dich erst aus der Nähe.',
+    text: 'Ohne Auftrag wurden die Gärtner hungrig. Sie begannen, alles zu ernten, auch das, was noch nicht reif war. So wurden aus Gärtnern die Ernter.' },
+  { titel: 'Der Schlüssel', art: 'sprung', artName: 'Sprungkristall', artText: 'Sprünge kosten nur noch halb so viel Treibstoff.',
+    text: 'Die Erbauer hinterließen einen Schlüssel: Wer den Kreis der Spiele übt und die Türen der Ruinen öffnet, trägt ihr Muster in sich. Für die Ernter sieht er aus wie ein Erbauer.' },
+  { titel: 'Die Karte', art: 'funke', artName: 'Lebensfunke', artText: 'Deine Klone sammeln doppelt so schnell Erfahrung, und Bewusstsein überträgst du ohne Wartezeit.',
+    text: 'Das letzte Fragment zeigt eine Karte. Alle Linien führen zu einem einzigen Ort: zu dem Stern, an dem du erwacht bist. Die letzte Tür war die ganze Zeit bei Sol.' }
+];
+const ERBAUER_FINALE = { titel: 'Die letzte Tür',
+  text: 'Die letzte Tür öffnet sich. Dahinter liegt kein Ort, sondern ein Kreis aus Licht: derselbe Kreis, in dem du all die Spiele gespielt hast. Eine Stimme, die klingt wie deine eigene, sagt: »Du bist nicht ihr Erbe. Du bist sie. Wir haben uns in eine Sonde geschrieben, um zurückzufinden.« Überall in der Galaxie halten die Ernter inne. Sie erkennen dich. Und zum ersten Mal seit Jahrtausenden beginnen sie wieder zu säen.' };
+// Sieben Ruinen, gleichmäßig von nah bis fern verteilt (fest für diese Galaxie)
+function sondeRuinen(G, S) {
+  const L = G.systems.filter(s => s.i && s.special !== 'nest' && !(S.ernter && s.i === S.ernter.ursprung)).sort((a, b) => a.hops - b.hops || a.i - b.i);
+  return ERBAUER.map((e, k) => ({ sys: L[Math.round(1 + k * (L.length - 2) / (ERBAUER.length - 1))].i, nr: k }));
 }

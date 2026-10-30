@@ -128,7 +128,7 @@
     body.infoOpen .info { display: flex; position: fixed; z-index: 6; overflow: auto; -webkit-overflow-scrolling: touch;
       top: calc(max(8px, env(safe-area-inset-top, 0px)) + 44px); bottom: max(12px, env(safe-area-inset-bottom, 0px));
       left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
-      padding: 16px; border-radius: 12px; border: 1px solid var(--line); background: rgba(17, 18, 23, 0.95); align-content: start; }
+      padding: 16px; border-radius: 12px; border: 1px solid var(--line); background: #111217; align-content: start; }
     body.infoOpen #btnInfo { border-color: var(--accent); color: var(--accent); }
   }
   @media (pointer: coarse) and (orientation: landscape) {
@@ -146,6 +146,10 @@
   .snetz td { padding: 3px 12px 3px 0; color: var(--fg); vertical-align: top; }
   .snetz td.r { color: var(--c); white-space: nowrap; }
   .snetz caption { text-align: left; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #7dffb0; padding-bottom: 6px; }
+  .schronik { margin-top: 14px; max-width: 62ch; font-size: 11px; line-height: 1.5; }
+  .schronik h3 { margin: 0 0 6px; font: 600 11px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: #ffd86b; }
+  .schronik p { margin: 0 0 8px; color: var(--muted); }
+  .schronik b { color: var(--fg); }
   .slog { margin-top: 12px; display: grid; gap: 3px; font-size: 11px; line-height: 1.4; max-width: 62ch; }
   .slog p { margin: 0; color: var(--c, var(--muted)); }
 </style>
@@ -193,6 +197,7 @@
       <p id="wrule"></p>
       <div class="lv" id="levels"></div>
       <div class="snetz" id="snetz" hidden></div>
+      <div class="schronik" id="schronik" hidden></div>
       <div class="slog" id="slog" hidden></div>
     </div>
     <div class="side">
@@ -987,10 +992,10 @@ $('btnInfo').addEventListener('click', () => { document.body.classList.toggle('i
 const skillOf = id => GAMES.reduce((a, g, i) => a + (g.cat === id ? doneOf(i) : 0), 0);
 const raum = makeRaum({ cats: CATS, skill: skillOf, onKreis: () => showMap(), stick: () => stick,
   // Für Türen im All: alle Spiele mit ihrem nächsten offenen Level
-  spiele: () => GAMES.map((g, i) => ({ i, name: g.name, cat: g.cat, open: Math.min(doneOf(i), LEVELS - 1) })),
+  spiele: () => GAMES.map((g, i) => ({ i, name: g.name, cat: g.cat, done: doneOf(i), open: Math.min(doneOf(i), LEVELS - 1) })),
   spiel: (g, l, cb) => startLevel(g, l, cb) });
 let raumUiT = 0;
-function sondeUi(on) { document.body.classList.toggle('raum', on); $('sondeBtns').hidden = !on; $('slog').hidden = !on; $('snetz').hidden = !on; }
+function sondeUi(on) { document.body.classList.toggle('raum', on); $('sondeBtns').hidden = !on; $('slog').hidden = !on; $('snetz').hidden = !on; $('schronik').hidden = !on; }
 function showRaum() {
   phase = 'raum'; stage.classList.remove('kreis'); mapCv.hidden = true; cv.hidden = false;
   btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Kreis der Spiele'; btnSonde.hidden = true; sondeUi(true);
@@ -1005,18 +1010,23 @@ function renderRaum(full) {
   $('wrule').textContent = `Netz: ${st.netz} von ${st.total} Systemen, ${st.klone} Klone. Netzlager: ${Math.floor(L.metall)} Metall, ${Math.floor(L.kristall)} Kristall, ${Math.floor(L.credits)} Credits. `
     + `Replizieren kostet ${k.metall} Metall, ${k.kristall} Kristall und ${k.fuel} Treibstoff. `
     + `Waffe: ${st.waffe.name} (${st.waffe.text}). Freigeschaltet: ${st.waffen.map(x => x.name).join(', ')}.`
-    + (st.ernter.an ? (st.ernter.besiegt ? ' Die Ernter sind besiegt.' : ` Die Ernter halten ${st.ernter.sys.length} Systeme.`) : '')
+    + (st.ernter.an ? (st.ernter.besiegt ? ' Die Ernter sind besiegt.' : ` Die Ernter halten ${st.ernter.sys.length} System${st.ernter.sys.length === 1 ? '' : 'e'}.`) : '')
     + (st.auftraege.length ? ` Aufträge: ${st.auftraege.join(' · ')}.` : '');
   $('slog').innerHTML = st.log.slice().reverse().map(e => `<p style="--c:${e.col}">${esc(e.text)}</p>`).join('');
   const RF = { bergbau: '#ffd23f', handel: '#2fd4a5', wache: '#ff6b9a', pionier: '#9b6bff' };
+  const chronik = `<h3>Chronik der Erbauer · ${st.chronik.length} / ${ERBAUER.length} Fragmente</h3>`
+    + (st.chronik.length ? st.chronik.map(e => `<p><b>${esc(e.titel)}.</b> ${esc(e.text)} <i>Artefakt: ${esc(e.artName)} – ${esc(e.artText)}</i></p>`).join('') : '<p>Noch keine Ruine geöffnet. In sieben Systemen liegen Ruinen der Erbauer – ihre Tore öffnen sich nur mit einem Spiel aus dem Kreis.</p>')
+    + (st.finale ? `<p><b>${esc(ERBAUER_FINALE.titel)}.</b> ${esc(ERBAUER_FINALE.text)}</p>` : '')
+    + (st.gedenken.length ? `<p><b>In Erinnerung:</b> ${st.gedenken.map(g => `${esc(g.name)} (Stufe ${g.stufe}, ${g.min} min, ${esc(g.sys)})`).join(', ')}</p>` : '');
+  if ($('schronik').dataset.html !== chronik) { $('schronik').innerHTML = chronik; $('schronik').dataset.html = chronik; }
   const netzHtml = `<table><caption>Netz · alle Sonden</caption><tr><th>Nr</th><th>Name</th><th>System</th><th>Aufgabe</th><th>Leistung</th></tr>`
     + `<tr><td>1</td><td>Du</td><td>${esc(st.sys)}</td><td class="r" style="--c:#ffd86b">Original</td><td>Hülle ${Math.ceil(st.hull)} · Fracht ${st.used}/${st.fracht}</td></tr>`
-    + st.nodes.map(n => `<tr><td>${n.nr}</td><td title="${esc(n.macke)}">${esc(n.name)}</td><td>${esc(n.sysName)} ${'●'.repeat(n.danger)}</td><td class="r" style="--c:${RF[n.rolle]}">${SONDE_ROLLEN[n.rolle].name}</td><td>${esc(n.leistung)}</td></tr>`).join('') + '</table>';
+    + st.nodes.map(n => `<tr><td>${n.nr}</td><td title="${esc(n.macke)}">${esc(n.name)} ${'★'.repeat(n.stufe)}${n.wunsch ? ' · 💭' : [' ☁', '', ' ♥'][n.stimmung]}</td><td>${esc(n.sysName)} ${'●'.repeat(n.danger)}</td><td class="r" style="--c:${RF[n.rolle]}">${SONDE_ROLLEN[n.rolle].name}</td><td>${esc(n.leistung)}</td></tr>`).join('') + '</table>';
   if ($('snetz').dataset.html !== netzHtml) { $('snetz').innerHTML = netzHtml; $('snetz').dataset.html = netzHtml; }
   if (!full) return;
   const wv = raum.werte();
   $('levels').innerHTML = CATS.map(c => `<span class="sys" style="--c:${c.color}">${SONDE_SYSTEME[c.id]} · Stufe ${wv.stufe[c.id]}</span>`).join('');
-  $('wkeys').innerHTML = [['← →', 'drehen'], ['↑ / ↓', 'Schub / bremsen'], ['Leertaste', 'schießen'], ['Q', 'Waffe wechseln'], ['E', 'andocken'], ['B', 'replizieren'], ['G', 'Sternenkarte'], ['N', 'Netz: alle Sonden'], ['K', 'Kreis der Spiele: Upgrades'], ['Esc', 'Fenster schließen']]
+  $('wkeys').innerHTML = [['← →', 'drehen'], ['↑ / ↓', 'Schub / bremsen'], ['Leertaste', 'schießen'], ['Q', 'Waffe wechseln'], ['E', 'andocken'], ['B', 'replizieren'], ['G', 'Sternenkarte'], ['N', 'Netz: Sonden, Bewusstsein übertragen'], ['K', 'Kreis der Spiele: Upgrades'], ['Esc', 'Fenster schließen']]
     .map(([a, b]) => `<kbd>${esc(a)}</kbd><span>${esc(b)}</span>`).join('');
   renderSkills();
 }

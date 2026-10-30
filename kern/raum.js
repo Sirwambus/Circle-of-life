@@ -13,13 +13,26 @@ function makeRaum(opt) {
   try { S = JSON.parse(localStorage.getItem(SAVE)); } catch (e) {}
   if (!S || S.v !== 1) S = sondeNeu();
   S.auftraege = S.auftraege || []; S.angebote = S.angebote || {}; ernterInit(G, S);
-  let w = sondeWerte(opt.skill);
+  S.artefakte = S.artefakte || []; S.ruinen = S.ruinen || {}; S.gedenken = S.gedenken || []; S.transferBis = S.transferBis || 0;
+  for (const n of S.nodes) { n.xp = n.xp || 0; n.stimmung = n.stimmung ?? 1; if (n.wunschT === undefined) n.wunschT = 150 + Math.random() * 240; }
+  const RUINEN = sondeRuinen(G, S), ruineIn = i => RUINEN.find(r => r.sys === i);
+  const finaleBereit = () => S.artefakte.length >= ERBAUER.length && !S.finale;
+  const hat = art => (S.artefakte || []).includes(art);
+  // Schiffswerte aus dem Kreis, verstärkt durch Artefakte der Erbauer
+  function werteMit() {
+    const v = sondeWerte(opt.skill);
+    if (hat('resonanz')) v.dmg *= 1.3;
+    if (hat('schild')) { v.schild = Math.round(v.schild * 1.5); v.regen *= 1.5; }
+    if (hat('sprung')) v.sprungKosten *= 0.5;
+    return v;
+  }
+  let w = werteMit();
   const catColor = Object.fromEntries(opt.cats.map(c => [c.id, c.color]));
   const CAT_IDS = opt.cats.map(c => c.id);
   // Flüchtiger Zustand im aktuellen System
   let sys, ast, pir, bul, pick, mines, wracks, parts, station, flare, build, cam = { x: 0, y: 0 }, starsBg;
   let mode = 'flug', dockT = null, dockRow = 0, karteSel = 0, sprung = null, totT = 0, banner = null, shield = w.schild, noDmg = 9, fireCd = 0, blitz = [];
-  let turm = null, mutter = null, dronT = 0, flamme = false, netzSel = 0, netzTop = 0, saveT = 0, spawnT = 0, astT = 0, hint = '', hintT = 0, fullT = 0, t = 0, shake = 0;
+  let ruine = null, letzte = null, geschichte = null, turm = null, mutter = null, dronT = 0, flamme = false, netzSel = 0, netzTop = 0, saveT = 0, spawnT = 0, astT = 0, hint = '', hintT = 0, fullT = 0, t = 0, shake = 0;
   const rep = makeRepeater(0.3, 0.09);
 
   const log = (text, col = '#e8e2ff') => { S.log.push({ t: S.time, text, col }); if (S.log.length > 40) S.log.shift(); };
@@ -34,7 +47,7 @@ function makeRaum(opt) {
   const planetPos = p => { const a = p.a0 + p.w * S.time; return { x: Math.cos(a) * p.r, y: Math.sin(a) * p.r }; };
   const netzSysteme = () => new Set(S.nodes.map(n => n.sys)).size;
   const uhr = sek => `${Math.floor(Math.max(0, sek) / 60)}:${String(Math.floor(Math.max(0, sek) % 60)).padStart(2, '0')}`;
-  const bekannt = () => { const k = sondeBekannt(G, S, w); for (const i of S.ernter.sys) k.add(i); return k; };
+  const bekannt = () => { if (hat('karte')) return new Set(SYS.map(s => s.i)); const k = sondeBekannt(G, S, w); for (const i of S.ernter.sys) k.add(i); return k; };
   const zufallsSpiel = () => { const L = opt.spiele ? opt.spiele() : []; return L.length ? L[Math.floor(Math.random() * L.length)] : null; };
   const waffenFrei = () => SONDE_WAFFEN.filter(x => w.stufe.reaktion >= x.ab);
   const waffe = () => waffenFrei().find(x => x.id === S.waffe) || SONDE_WAFFEN[0];
@@ -49,6 +62,8 @@ function makeRaum(opt) {
     if (!(S.wracks || {})[i]) for (let k = 0; k < sys.wracks; k++) { const a = R() * Math.PI * 2, r = 300 + R() * 1000; wracks.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, a: R() * 6, k, tuer: R() < 0.5 }); }
     if (sys.special === 'nest' && !S.nestDown) station = { x: 900, y: -420, hp: 300, max: 300, cd: 2, spin: 0 };
     turm = null; mutter = null; dronT = 4;
+    const rr = ruineIn(i); ruine = rr ? { ...rr, x: Math.cos(sys.seed % 6) * 720, y: Math.sin(sys.seed % 6) * 720, offen: !!S.ruinen[i] } : null;
+    letzte = i === 0 && finaleBereit() ? { x: 0, y: -(sys.sr + 300) } : null;
     for (const a of S.ernter.angriffe) { a.kampf = false; a.welle = false; }
     if (ernterHat(S, i)) {
       if (i === S.ernter.ursprung) mutter = { x: 0, y: -(sys.sr + 560), cd: 3, spawn: 5, spin: 0 };
@@ -67,6 +82,8 @@ function makeRaum(opt) {
     else if (sys.special === 'minen') say('Minenfeld! Minen jagen dich, wenn du ihnen zu nahe kommst.', 4);
     else if (sys.special === 'nest' && !S.nestDown) say('Das Piratennest! Zerstöre die Station.', 4);
     else if (sys.special === 'nebel') say('Nebel: Das Radar reicht nur halb so weit.', 4);
+    if (letzte) say('Die letzte Tür! Sie steht direkt bei Sol. Flieg hin und drück E.', 5);
+    else if (ruine && !ruine.offen) say('Hier liegt eine Ruine der Erbauer. Flieg zum Tor und drück E.', 4);
     if (mutter) say('Das Mutterschiff der Ernter! Vernichte es, und ihr ganzes Netz bricht zusammen.', 5);
     else if (turm) say('Ernter-System! Zerstöre den Ernte-Turm, um es zu befreien.', 4);
     else if (ernterAngriff(S, i)) say(`Die Ernter greifen ${nodeIn(i) ? nodeIn(i).name : 'den Klon'} an! Vernichte alle Drohnen.`, 4);
@@ -123,17 +140,21 @@ function makeRaum(opt) {
     const sh = S.ship; let best = null, bd = 1e9;
     for (const p of sys.planets) { const q = planetPos(p), d = Math.hypot(q.x - sh.x, q.y - sh.y) - p.size; if (d < 70 && d < bd) { bd = d; best = { typ: 'planet', p }; } }
     const n = nodeIn(S.sys); if (n && Math.hypot(n.x - sh.x, n.y - sh.y) < 80 && Math.hypot(n.x - sh.x, n.y - sh.y) - 20 < bd) best = { typ: 'knoten', n };
+    if (ruine && !ruine.offen && Math.hypot(ruine.x - sh.x, ruine.y - sh.y) < 110) return { typ: 'ruine' };
+    if (letzte && Math.hypot(letzte.x - sh.x, letzte.y - sh.y) < 120) return { typ: 'finale' };
     for (const wr of wracks) if (wr.tuer && Math.hypot(wr.x - sh.x, wr.y - sh.y) < 70) { if (!wr.spiel) wr.spiel = zufallsSpiel(); if (wr.spiel) best = { typ: 'wrack', wr }; }
     return best;
   }
   function dockRows() {
     if (!dockT) return [];
-    if (dockT.typ === 'knoten') return ['rolle', 'metall', 'kristall', 'credits'];
+    if (dockT.typ === 'knoten') return ['rolle', 'metall', 'kristall', 'credits'].concat(dockT.n.wunsch && dockT.n.wunsch.typ === 'ware' ? ['wunsch'] : []);
     if (dockT.p.market && !ernterHat(S, S.sys)) return SONDE_WAREN.map(x => x.id).concat('tanken', 'reparatur', 'auftrag', 'tuer');
     return [];
   }
   function dockLabel(z) {
     if (z.typ === 'knoten') return `Klon ${z.n.nr} · ${z.n.name}`;
+    if (z.typ === 'ruine') { const g = ruinenSpiel(ruine.nr); return `Ruinentor der Erbauer · ${g ? g.name + ', Level ' + (g.open + 1) : ''}`; }
+    if (z.typ === 'finale') return 'DIE LETZTE TÜR · drei Prüfungen aus dem Kreis';
     if (z.typ === 'wrack') return `Versiegelte Tür im Wrack · ${z.wr.spiel.name}, Level ${z.wr.spiel.open + 1}`;
     const p = z.p; return `${p.name} (${p.market ? p.market : p.kind === 'Gasriese' ? 'Gasriese: Treibstoff' : p.kind === 'Eiswelt' ? 'Eis: Kristall' : p.kind === 'Ozeanwelt' ? 'Ozean: Nahrung' : 'Erz: Metall'})`;
   }
@@ -153,6 +174,7 @@ function makeRaum(opt) {
         }
         if ((row === 'metall' || row === 'kristall') && pressed.action) { const k = Math.min(Math.floor(S.lager[row]), w.fracht - cargoUsed()); if (k > 0) { S.lager[row] -= k; S.cargo[row] = (S.cargo[row] || 0) + k; } }
         if (row === 'credits' && (dx > 0 || pressed.action)) { const k = Math.floor(S.lager.credits); S.lager.credits -= k; S.credits += k; }
+        if (row === 'wunsch' && pressed.action && n.wunsch) { const wu = n.wunsch; if ((S.cargo[wu.ware] || 0) >= wu.menge) { S.cargo[wu.ware] -= wu.menge; wunschErfuellt(n); dockRow = 0; } else say(`Du hast nicht genug ${SONDE_WAREN.find(x => x.id === wu.ware).name} an Bord.`); }
       } else {
         const p = dockT.p;
         if (row === 'auftrag') {
@@ -221,6 +243,87 @@ function makeRaum(opt) {
     });
   }
 
+  // ---------- Das Geheimnis der Türen ----------
+  const ruinenSpiel = nr => { const L = opt.spiele ? opt.spiele() : []; if (!L.length) return null; const cat = opt.cats[nr % opt.cats.length].id, K = L.filter(g => g.cat === cat); return K.length ? K[(nr * 5 + 3) % K.length] : L[nr % L.length]; };
+  function ruineOeffnen() {
+    const r = ruine, g = ruinenSpiel(r.nr); if (!g) return;
+    tuerSpielen({ gi: g.i, name: g.name, lvl: g.open }, () => {
+      S.ruinen[r.sys] = true; const e = ERBAUER[r.nr]; if (!S.artefakte.includes(e.art)) S.artefakte.push(e.art);
+      if (ruine && ruine.sys === r.sys) ruine.offen = true;
+      w = werteMit(); shield = Math.min(shield, w.schild);
+      log(`Fragment ${S.artefakte.length} von ${ERBAUER.length}: „${e.titel}“. Artefakt: ${e.artName}.`, '#ffd86b');
+      geschichte = { titel: `Fragment ${S.artefakte.length} / ${ERBAUER.length} · ${e.titel}`, text: e.text, extra: `Artefakt gefunden: ${e.artName} – ${e.artText}` };
+      if (finaleBereit()) geschichte.extra2 = 'Alle Fragmente sind gefunden. Die letzte Tür wartet bei Sol.';
+      mode = 'geschichte'; Klang.chord(); save();
+    });
+  }
+  function finaleStarten() {
+    // Drei Prüfungen aus drei verschiedenen Kategorien, nacheinander
+    const L = opt.spiele ? opt.spiele() : [], cats = [...new Set(L.map(g => g.cat))].sort(() => Math.random() - 0.5).slice(0, 3);
+    const folge = cats.map(c => { const K = L.filter(g => g.cat === c); return K[Math.floor(Math.random() * K.length)]; });
+    const weiter = k => {
+      if (k >= folge.length) { S.finale = true; letzte = null; finaleEnde(); return; }
+      const g = folge[k]; say(`Prüfung ${k + 1} von 3: ${g.name}`, 2);
+      opt.spiel(g.i, g.open, ok => { if (ok) weiter(k + 1); else { log('Die letzte Tür schließt sich wieder. Versuch es noch einmal.', '#ff8f7a'); save(); } });
+    };
+    weiter(0);
+  }
+  function finaleEnde() {
+    const E = S.ernter, frei = E.sys.length;
+    if (!E.besiegt) { E.besiegt = true; E.friedlich = true; E.sys = []; E.angriffe = []; }
+    log('Die letzte Tür ist offen. Die Ernter beginnen wieder zu säen.', '#ffd86b');
+    geschichte = { titel: ERBAUER_FINALE.titel, text: ERBAUER_FINALE.text, extra: frei ? `${frei} Systeme der Ernter sind frei. Die Galaxie gehört allen.` : 'Die Galaxie gehört allen.', ende: true };
+    mode = 'geschichte'; Klang.chord(); save();
+  }
+  function updateGeschichte(dt) { geschichte.t = (geschichte.t || 0) + dt; if ((pressed.action || pressed.menu || pressed.use) && geschichte.t > 1) { mode = 'flug'; geschichte = null; } }
+  function drawGeschichte(c) {
+    const g = geschichte; c.fillStyle = 'rgba(4,2,14,0.94)'; c.fillRect(0, 0, W, H);
+    c.save(); c.translate(W / 2, 92); c.rotate(t * 0.15); c.strokeStyle = 'rgba(255,216,107,0.6)'; c.lineWidth = 1.5;
+    for (let k = 0; k < 6; k++) { c.rotate(Math.PI / 3); c.beginPath(); c.ellipse(14, 0, 14, 5, 0, 0, 7); c.stroke(); } c.restore();
+    label(c, g.titel.toUpperCase(), W / 2, 136, '#ffd86b', 'center', 13);
+    c.font = '600 12px "IBM Plex Mono", monospace'; let line = '', y = 170; const out = [];
+    for (const word of g.text.split(' ')) { if (c.measureText(line + word).width > 540 && line) { out.push(line.trim()); line = ''; } line += word + ' '; } out.push(line.trim());
+    out.forEach(l => { label(c, l, W / 2, y, '#ffffff', 'center', 12); y += 18; });
+    if (g.extra) label(c, g.extra, W / 2, y + 14, '#7dffb0', 'center', 10);
+    if (g.extra2) label(c, g.extra2, W / 2, y + 30, '#c58bff', 'center', 10);
+    if ((g.t || 0) > 1) label(c, g.ende ? 'Leertaste: weiterfliegen · Danke fürs Spielen!' : 'Leertaste: weiter', W / 2, H - 24, 'rgba(255,255,255,0.6)', 'center', 10);
+  }
+  // Bewusstsein in einen Klon übertragen (Schnellreise). Metall und Kristall wandern ins Netzlager.
+  function uebertragen(n) {
+    if (build) return say('Erst den Replikator fertig bauen lassen.');
+    const rest = S.transferBis - S.time; if (rest > 0) return say(`Das Bewusstsein braucht noch ${Math.ceil(rest)} s Ruhe vor der nächsten Übertragung.`);
+    for (const k of ['metall', 'kristall']) { S.lager[k] += S.cargo[k] || 0; delete S.cargo[k]; }
+    const andere = Object.values(S.cargo).reduce((a, b) => a + b, 0); S.cargo = {};
+    S.transferBis = S.time + (hat('funke') ? 0 : 90);
+    sprung = { t: 0, from: S.sys, to: n.sys, transfer: n }; mode = 'sprung'; Klang.tone(440, 0.8);
+    log(`Bewusstsein wird zu ${n.name} übertragen.` + (andere ? ` ${andere} Waren bleiben im alten Körper zurück.` : ''), '#9fd8ff');
+  }
+  // Wünsche der Klone: Besuch, Ware, andere Aufgabe oder ein Spiel aus dem Kreis
+  function wuensche(dt) {
+    for (const n of S.nodes) {
+      if (!n.wunsch) {
+        n.wunschT -= dt; if (n.wunschT > 0) continue;
+        const R = Math.random(), L = opt.spiele ? opt.spiele() : [];
+        if (R < 0.3) n.wunsch = { typ: 'besuch', text: `${n.name} möchte dich besuchen` };
+        else if (R < 0.55) { const ware = SONDE_WAREN[2 + Math.floor(Math.random() * 4)], menge = 3 + Math.floor(Math.random() * 4); n.wunsch = { typ: 'ware', ware: ware.id, menge, text: `${n.name} wünscht sich ${menge} ${ware.name}` }; }
+        else if (R < 0.75) { const ro = Object.keys(SONDE_ROLLEN).filter(r => r !== n.rolle), r = ro[Math.floor(Math.random() * ro.length)]; n.wunsch = { typ: 'rolle', rolle: r, text: `${n.name} möchte mal ${SONDE_ROLLEN[r].name} machen` }; }
+        else if (L.length) { const g = L[Math.floor(Math.random() * L.length)]; n.wunsch = { typ: 'kreis', gi: g.i, done: g.done, text: `${n.name} wünscht sich, dass du „${g.name}“ trainierst` }; }
+        else continue;
+        n.wunsch.bis = S.time + 360; log(`Wunsch: ${n.wunsch.text}.`, '#ff9bd0'); continue;
+      }
+      const wu = n.wunsch;
+      let erfuellt = wu.typ === 'besuch' && S.sys === n.sys && mode === 'flug' || wu.typ === 'rolle' && n.rolle === wu.rolle;
+      if (wu.typ === 'kreis' && opt.spiele) { const g = opt.spiele()[wu.gi]; if (g && g.done > wu.done) erfuellt = true; }
+      if (erfuellt) wunschErfuellt(n);
+      else if (S.time > wu.bis) { n.wunsch = null; n.wunschT = 300 + Math.random() * 300; n.stimmung = Math.max(0, n.stimmung - 1); log(`${n.name} ist enttäuscht${n.stimmung === 0 ? ' und jetzt mürrisch' : ''}.`, '#ffb38a'); }
+    }
+  }
+  function wunschErfuellt(n) {
+    n.wunsch = null; n.wunschT = 300 + Math.random() * 300; n.xp += 25; const vorher = n.stimmung; n.stimmung = Math.min(2, n.stimmung + 1);
+    log(`${n.name} freut sich riesig!` + (n.stimmung > vorher ? ` Stimmung: ${SONDE_STIMMUNG[n.stimmung]}.` : '') + ' +25 Erfahrung.', '#ff9bd0');
+    banner = { t: 3, title: 'WUNSCH ERFÜLLT', text: `${n.name} ist ${SONDE_STIMMUNG[n.stimmung]} · Stufe ${klonStufe(n)}` }; Klang.chord(); save();
+  }
+
   // ---------- Replizieren ----------
   function replizieren() {
     const n = nodeIn(S.sys);
@@ -274,7 +377,8 @@ function makeRaum(opt) {
     if (d && d[1]) netzSel = clamp(netzSel + d[1], 0, L.length);
     const n = L[netzSel - 1];
     if (n && d && d[0]) { const R = Object.keys(SONDE_ROLLEN); n.rolle = R[(R.indexOf(n.rolle) + d[0] + R.length) % R.length]; n.t = 0; Klang.tone(560, 0.06); }
-    if (pressed.action || pressed.use) { mode = 'karte'; karteSel = n ? n.sys : S.sys; }
+    if (pressed.use) { mode = 'karte'; karteSel = n ? n.sys : S.sys; }
+    else if (pressed.action) { if (n) uebertragen(n); else say('Das bist du selbst. Wähle einen Klon, um dein Bewusstsein zu übertragen.'); }
   }
   function drawNetz(c) {
     c.fillStyle = 'rgba(3,2,12,0.94)'; c.fillRect(0, 0, W, H);
@@ -285,7 +389,7 @@ function makeRaum(opt) {
     let x = 14; for (const r in cnt) { const txt = `${SONDE_ROLLEN[r].name} ${cnt[r]}`; label(c, txt, x, 40, ROLLE_FARBE[r], 'left', 10); c.font = '600 10px "IBM Plex Mono", monospace'; x += c.measureText(txt).width + 16; }
     label(c, `Pro Minute: +${Math.round(sum.metall)} Metall · +${Math.round(sum.kristall)} Kristall · +${Math.round(sum.credits)} Credits`, W - 14, 40, 'rgba(255,255,255,0.75)', 'right', 10);
     label(c, `Netzlager: ${Math.floor(S.lager.metall)} Metall · ${Math.floor(S.lager.kristall)} Kristall · ${Math.floor(S.lager.credits)} Credits`, 14, 56, 'rgba(255,255,255,0.6)', 'left', 10);
-    if (S.ernter.an) label(c, S.ernter.besiegt ? 'Die Ernter sind besiegt.' : `Ernter: ${S.ernter.sys.length} Systeme · Ursprung ${SYS[S.ernter.ursprung].name}`, W - 14, 56, '#c58bff', 'right', 10);
+    if (S.ernter.an) label(c, S.ernter.besiegt ? 'Die Ernter sind besiegt.' : `Ernter: ${S.ernter.sys.length} System${S.ernter.sys.length === 1 ? '' : 'e'} · Ursprung ${SYS[S.ernter.ursprung].name}`, W - 14, 56, '#c58bff', 'right', 10);
     // Tabelle
     const ROW = 22, Y0 = 84, VIS = 12;
     if (netzSel < netzTop) netzTop = netzSel; if (netzSel >= netzTop + VIS) netzTop = netzSel - VIS + 1;
@@ -302,7 +406,8 @@ function makeRaum(opt) {
         return;
       }
       const s = SYS[n.sys], at = ernterAngriff(S, n.sys), l = at ? { text: `WIRD VON DEN ERNTERN ANGEGRIFFEN · ${uhr(at.t)}` } : sondeLeistung(G, S, n, w);
-      label(c, String(n.nr), 14, y, col, 'left', 10); label(c, n.name, 46, y, col, 'left', 10);
+      label(c, String(n.nr), 14, y, col, 'left', 10); label(c, `${n.name} ${'★'.repeat(klonStufe(n))}`, 46, y, col, 'left', 9);
+      label(c, n.wunsch ? '?' : ['☁', '', '♥'][n.stimmung], 112, y, n.wunsch ? '#ff9bd0' : n.stimmung === 0 ? '#ffb38a' : '#ff9bd0', 'right', 10);
       label(c, s.name + ' ' + '●'.repeat(s.danger), 118, y, s.danger >= 2 ? '#ff9a7a' : col, 'left', 10);
       label(c, (sel ? '◀ ' : '') + SONDE_ROLLEN[n.rolle].name + (sel ? ' ▶' : ''), 236, y, ROLLE_FARBE[n.rolle], 'left', 10);
       label(c, l.text.length > 50 ? l.text.slice(0, 49) + '…' : l.text, 322, y, at ? '#ff5a6a' : col, 'left', 9);
@@ -311,8 +416,11 @@ function makeRaum(opt) {
     if (!L.length) label(c, 'Noch keine Klone. Sammle Metall, Kristall und Treibstoff und drück B, um dich zu replizieren.', W / 2, 200, 'rgba(255,255,255,0.7)', 'center', 11);
     const n = rows[netzSel];
     c.fillStyle = 'rgba(20,16,40,0.9)'; c.fillRect(0, H - 50, W, 50);
-    label(c, n ? `${n.name} ${n.macke}. Wach seit ${Math.floor((S.time - n.born) / 60)} min. ${SONDE_ROLLEN[n.rolle].name}: ${SONDE_ROLLEN[n.rolle].text}.` : 'Sonde 1: das Original. Du steuerst diese Sonde selbst.', 14, H - 32, 'rgba(255,255,255,0.75)', 'left', 9);
-    label(c, '↑↓ Sonde wählen · ←→ Aufgabe per Funk ändern · Leertaste: auf der Sternenkarte zeigen · N: schließen', 14, H - 15, 'rgba(255,255,255,0.5)', 'left', 9);
+    const info = n ? `${n.name} ${n.macke}. Stufe ${klonStufe(n)}, ${SONDE_STIMMUNG[n.stimmung]}, ${Math.floor((S.time - n.born) / 60)} min wach.` + (n.wunsch ? ` Wunsch: ${n.wunsch.text.replace(n.name + ' ', '')} (${uhr(n.wunsch.bis - S.time)}).` : '')
+      : 'Sonde 1: das Original. Du steuerst diese Sonde selbst.' + (S.gedenken.length ? ' In Erinnerung: ' + S.gedenken.slice(-4).map(g => `${g.name} (★${g.stufe})`).join(', ') + '.' : '');
+    label(c, info.length > 108 ? info.slice(0, 107) + '…' : info, 14, H - 32, 'rgba(255,255,255,0.75)', 'left', 9);
+    const tr = S.transferBis - S.time;
+    label(c, `↑↓ wählen · ←→ Aufgabe ändern · Leertaste: Bewusstsein übertragen${tr > 0 ? ` (in ${Math.ceil(tr)} s)` : ''} · E: auf der Karte · N: schließen`, 14, H - 15, 'rgba(255,255,255,0.5)', 'left', 9);
   }
 
   // ---------- Flug ----------
@@ -320,7 +428,7 @@ function makeRaum(opt) {
     const sh = S.ship;
     if (pressed.galaxy) { mode = 'karte'; karteSel = S.sys; return; }
     if (pressed.netz) { mode = 'netz'; netzSel = 0; return; }
-    if (pressed.use) { const z = dockZiel(); if (z) { if (Math.hypot(sh.vx, sh.vy) > 140) say('Zu schnell zum Andocken. Bremsen mit ↓.'); else if (z.typ === 'wrack') { const wr = z.wr, g = wr.spiel; tuerSpielen({ gi: g.i, name: g.name, lvl: g.open }, () => { wr.dead = true; S.wracks = S.wracks || {}; S.wracks[S.sys] = true; drop(wr.x, wr.y, 'credits', 250 + g.open * 40); drop(wr.x, wr.y, 'technik', 5); drop(wr.x, wr.y, 'kristall', 10); log('Die Wracktür ist offen! Darin lagen Credits, Technik und Kristalle.', '#ffd86b'); banner = { t: 3.5, title: 'TÜR GEÖFFNET', text: 'Das Wrack gibt seine Schätze frei' }; Klang.chord(); }); return; }
+    if (pressed.use) { const z = dockZiel(); if (z) { if (Math.hypot(sh.vx, sh.vy) > 140) say('Zu schnell zum Andocken. Bremsen mit ↓.'); else if (z.typ === 'ruine') { ruineOeffnen(); return; } else if (z.typ === 'finale') { finaleStarten(); return; } else if (z.typ === 'wrack') { const wr = z.wr, g = wr.spiel; tuerSpielen({ gi: g.i, name: g.name, lvl: g.open }, () => { wr.dead = true; S.wracks = S.wracks || {}; S.wracks[S.sys] = true; drop(wr.x, wr.y, 'credits', 250 + g.open * 40); drop(wr.x, wr.y, 'technik', 5); drop(wr.x, wr.y, 'kristall', 10); log('Die Wracktür ist offen! Darin lagen Credits, Technik und Kristalle.', '#ffd86b'); banner = { t: 3.5, title: 'TÜR GEÖFFNET', text: 'Das Wrack gibt seine Schätze frei' }; Klang.chord(); }); return; }
           else { mode = 'dock'; dockT = z; dockRow = 0; Klang.tone(520, 0.15); if (z.typ === 'planet' && z.p.market && !ernterHat(S, S.sys)) liefern(); return; } } else say('Hier ist nichts zum Andocken. Flieg nah an einen Planeten oder Klon.'); }
     if (pressed.build) replizieren();
     // Steuerung
@@ -448,7 +556,7 @@ function makeRaum(opt) {
       if (ziel === node && dd < 140) { ang.hp -= 1.5 * dt; if (Math.random() < 0.3) parts.push({ x: node.x, y: node.y, vx: 0, vy: 0, life: 0.15, col: '#c58bff', beam: [p.x, p.y] }); }
       const want = dd > 220 ? Math.atan2(dy, dx) : Math.atan2(dy, dx) + p.strafe * 1.3;
       let da = ((want - p.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI; p.a += clamp(da, -3 * dt, 3 * dt);
-      if (dd < 1400 && mode === 'flug') { p.vx += Math.cos(p.a) * 220 * dt; p.vy += Math.sin(p.a) * 220 * dt; }
+      if (dd < (hat('tarn') && ziel === sh ? 480 : 1400) && mode === 'flug') { p.vx += Math.cos(p.a) * 220 * dt; p.vy += Math.sin(p.a) * 220 * dt; }
       p.vx *= 1 - 0.6 * dt; p.vy *= 1 - 0.6 * dt; const v = Math.hypot(p.vx, p.vy); if (v > p.sp) { p.vx *= p.sp / v; p.vy *= p.sp / v; }
       p.x += p.vx * dt; p.y += p.vy * dt;
       const pd = Math.hypot(p.x, p.y); if (pd < sys.sr + 30) { p.x *= (sys.sr + 30) / pd; p.y *= (sys.sr + 30) / pd; }
@@ -461,7 +569,7 @@ function makeRaum(opt) {
     spawnT -= dt; if (spawnT <= 0) { spawnT = 22; if (pir.filter(p => !p.ernter).length < piratenQuota()) neuerPirat(); }
     // Angriffswelle abgewehrt?
     if (ang && ang.welle && !pir.some(p => p.angriff)) {
-      S.ernter.angriffe = S.ernter.angriffe.filter(x => x !== ang); const lohn = 120 + 50 * ernterStufe(S); S.credits += lohn;
+      S.ernter.angriffe = S.ernter.angriffe.filter(x => x !== ang); const lohn = 120 + 50 * ernterStufe(S); S.credits += lohn; if (node) { node.xp += 15; node.stimmung = Math.min(2, node.stimmung + 1); }
       log(`Angriff auf ${node ? node.name : 'den Klon'} in ${sys.name} abgewehrt! Dank von allen Klonen: ${lohn} Credits.`, '#7dffb0');
       banner = { t: 4, title: 'KLON GERETTET', text: `${node ? node.name : 'Der Klon'} lebt. +${lohn} Credits` }; Klang.chord(); save();
     }
@@ -564,6 +672,7 @@ function makeRaum(opt) {
     });
     // Wurde das System, in dem die Sonde gerade ist, eben übernommen? Dann wächst dort ein Turm.
     if (ernterHat(S, S.sys) && !turm && !mutter && S.sys !== S.ernter.ursprung) { const a = Math.atan2(S.ship.y, S.ship.x) + Math.PI, hp = 140 + 30 * ernterStufe(S); turm = { x: Math.cos(a) * 600, y: Math.sin(a) * 600, hp, max: hp, cd: 3, spin: 0 }; say('Die Ernter übernehmen dieses System! Ein Ernte-Turm wächst.', 4); }
+    wuensche(dt);
     for (const m of S.auftraege.slice()) if (S.time > m.bis) { S.auftraege = S.auftraege.filter(x => x !== m); log(`Auftrag verfallen: ${m.text}.`, '#ff8f7a'); }
     if (pressed.kreis && mode !== 'sprung') { save(); opt.onKreis(); return; }
     if (mode !== 'flug') blitz = [];
@@ -571,9 +680,10 @@ function makeRaum(opt) {
     else if (mode === 'dock') updateDock(dt);
     else if (mode === 'karte') updateKarte(dt);
     else if (mode === 'netz') updateNetz(dt);
-    else if (mode === 'sprung') { sprung.t += dt; if (sprung.t > 1.3) { betreten(sprung.to, sprung.from); mode = 'flug'; log(`Ankunft in ${sys.name}.` + (nodeIn(sprung.to) ? ` ${nodeIn(sprung.to).name} winkt.` : ''), '#9fd8ff'); save(); } }
+    else if (mode === 'sprung') { sprung.t += dt; if (sprung.t > 1.3) { const tn = sprung.transfer && nodeIn(sprung.to); betreten(sprung.to, sprung.transfer ? undefined : sprung.from); if (tn) { Object.assign(S.ship, { x: tn.x + 50, y: tn.y + 50, vx: 0, vy: 0 }); cam.x = S.ship.x; cam.y = S.ship.y; log(`Du erwachst in einem frisch gedruckten Körper neben ${tn.name}.`, '#9fd8ff'); } mode = 'flug'; log(`Ankunft in ${sys.name}.` + (nodeIn(sprung.to) ? ` ${nodeIn(sprung.to).name} winkt.` : ''), '#9fd8ff'); save(); } }
     else if (mode === 'tot') { totT += dt; for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; } if (totT > 1.5 && (pressed.action || pressed.use)) wiederbeleben(); }
     else if (mode === 'sieg') { if (pressed.action || pressed.menu) mode = 'flug'; }
+    else if (mode === 'geschichte') updateGeschichte(dt);
     if (mode === 'flug' && pressed.menu) say('K: Kreis · G: Sternenkarte · N: Netz · E: andocken · B: replizieren');
     cam.x += (S.ship.x + S.ship.vx * 0.35 - cam.x) * Math.min(1, dt * 4); cam.y += (S.ship.y + S.ship.vy * 0.35 - cam.y) * Math.min(1, dt * 4);
     saveT += dt; if (saveT > 4) { saveT = 0; save(); }
@@ -604,7 +714,8 @@ function makeRaum(opt) {
     c.fillStyle = '#ffffff'; c.beginPath(); c.arc(0, 0, 3, 0, 7); c.fill();
     c.restore();
     label(c, `Klon ${n.nr} · ${n.name}`, x, y + 32, col, 'center', 10);
-    label(c, SONDE_ROLLEN[n.rolle].name, x, y + 44, 'rgba(255,255,255,0.6)', 'center', 9);
+    label(c, SONDE_ROLLEN[n.rolle].name + ' · ' + '★'.repeat(klonStufe(n)), x, y + 44, 'rgba(255,255,255,0.6)', 'center', 9);
+    if (n.wunsch) label(c, 'Wunsch: ' + n.wunsch.text.replace(n.name + ' ', ''), x, y - 26, '#ff9bd0', 'center', 9);
   }
   function drawWelt(c) {
     const ox = W / 2 - cam.x + (Math.random() - 0.5) * shake * 6, oy = (H - U) / 2 - cam.y + (Math.random() - 0.5) * shake * 6;
@@ -670,6 +781,22 @@ function makeRaum(opt) {
     // Minen
     for (const m of mines) { const x = m.x + ox, y = m.y + oy; c.fillStyle = Math.sin(m.ph * 6) > 0 ? '#ff4d4d' : '#7a2020'; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); c.strokeStyle = '#ff8a6a'; for (let k = 0; k < 6; k++) { const b = k * Math.PI / 3 + m.ph; c.beginPath(); c.moveTo(x + Math.cos(b) * 6, y + Math.sin(b) * 6); c.lineTo(x + Math.cos(b) * 10, y + Math.sin(b) * 10); c.stroke(); } }
     // Klon im System
+    // Ruinentor der Erbauer: Steinkreis mit leuchtender Tür
+    if (ruine) {
+      const x = ruine.x + ox, y = ruine.y + oy; c.save(); c.translate(x, y);
+      for (let k = 0; k < 9; k++) { const b = k / 9 * Math.PI * 2 + 0.2; c.fillStyle = '#6b5f4e'; c.strokeStyle = '#a8977a'; c.lineWidth = 1; c.save(); c.translate(Math.cos(b) * 44, Math.sin(b) * 44); c.rotate(b); c.fillRect(-6, -9, 12, 18); c.strokeRect(-6, -9, 12, 18); c.restore(); }
+      if (!ruine.offen) { c.shadowColor = '#ffd86b'; c.shadowBlur = 20 + Math.sin(t * 3) * 8; c.fillStyle = '#ffd86b'; } else { c.fillStyle = 'rgba(255,216,107,0.15)'; }
+      c.fillRect(-11, -20, 22, 36); c.shadowBlur = 0; c.strokeStyle = '#3a2f20'; c.lineWidth = 2; c.strokeRect(-11, -20, 22, 36);
+      c.restore(); label(c, ruine.offen ? 'Ruine der Erbauer (geöffnet)' : 'Ruinentor der Erbauer', x, y + 66, ruine.offen ? 'rgba(255,216,107,0.5)' : '#ffd86b', 'center', 10);
+    }
+    // Die letzte Tür bei Sol: groß, strahlend, mit allen sechs Farben
+    if (letzte) {
+      const x = letzte.x + ox, y = letzte.y + oy; c.save(); c.translate(x, y);
+      const gl = c.createRadialGradient(0, 0, 10, 0, 0, 160); gl.addColorStop(0, 'rgba(255,240,200,0.5)'); gl.addColorStop(1, 'rgba(255,240,200,0)'); c.fillStyle = gl; c.fillRect(-160, -160, 320, 320);
+      CAT_IDS.forEach((id, k) => { c.strokeStyle = catColor[id]; c.lineWidth = 4; c.shadowColor = catColor[id]; c.shadowBlur = 12; c.beginPath(); c.arc(0, 0, 70, k * Math.PI / 3 + t * 0.3, k * Math.PI / 3 + t * 0.3 + Math.PI / 3 - 0.1); c.stroke(); });
+      c.shadowBlur = 30; c.shadowColor = '#ffffff'; c.fillStyle = '#fff6e0'; c.fillRect(-22, -38, 44, 70); c.restore();
+      label(c, 'DIE LETZTE TÜR', x, y + 96, '#ffffff', 'center', 12);
+    }
     const node = nodeIn(S.sys); if (node) drawNode(c, node.x + ox, node.y + oy, node);
     const ang = ernterAngriff(S, S.sys);
     if (node && ang) { const x = node.x + ox, y = node.y + oy; c.strokeStyle = `rgba(255,90,106,${0.5 + Math.sin(t * 6) * 0.4})`; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 30, 0, 7); c.stroke(); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x - 24, y - 40, 48, 4); c.fillStyle = '#ff5a6a'; c.fillRect(x - 24, y - 40, 48 * clamp(ang.hp / 100, 0, 1), 4); }
@@ -764,12 +891,14 @@ function makeRaum(opt) {
     label(c, `Fracht ${cargoUsed()} / ${w.fracht}`, W - 14, TT + 38, cargoUsed() >= w.fracht ? '#ff8f7a' : 'rgba(255,255,255,0.75)', 'right', 10);
     label(c, `Netz ${netzSysteme()} / ${TOTAL}`, W - 14, TT + 52, '#7dffb0', 'right', 10);
     let ly = TT + 68;
-    if (S.ernter.an && !S.ernter.besiegt) { label(c, `Ernter: ${S.ernter.sys.length} Systeme`, W - 14, ly, '#c58bff', 'right', 9); ly += 13; }
+    if (S.ernter.an && !S.ernter.besiegt) { label(c, `Ernter: ${S.ernter.sys.length} System${S.ernter.sys.length === 1 ? '' : 'e'}`, W - 14, ly, '#c58bff', 'right', 9); ly += 13; }
     for (const a of S.ernter.angriffe) { const n = S.nodes.find(x => x.sys === a.sys); label(c, `NOTRUF ${n ? n.name : ''} · ${SYS[a.sys].name} ${uhr(a.t)}`, W - 14, ly, Math.sin(t * 8) > 0 ? '#ff5a6a' : '#ffb0b8', 'right', 10); ly += 14; }
     for (const m of S.auftraege) {
       const txt = m.typ === 'kopf' ? `${m.n}/${m.anzahl} ${m.feind === 'drohne' ? 'Drohnen' : 'Piraten'} · ${SYS[m.sys].name}` : `${m.menge} ${SONDE_WAREN.find(x => x.id === m.ware).name} → ${SYS[m.sys].name}`;
       label(c, `${txt} ${uhr(m.bis - S.time)}`, W - 14, ly, '#ffd86b', 'right', 9); ly += 13;
     }
+    for (const n of S.nodes.filter(n => n.wunsch).slice(0, 2)) { const tx = n.wunsch.text.length > 46 ? n.wunsch.text.slice(0, 45) + '…' : n.wunsch.text; label(c, `${tx} ${uhr(n.wunsch.bis - S.time)}`, W - 14, ly, '#ff9bd0', 'right', 9); ly += 13; }
+    if (S.artefakte.length) { label(c, `Fragmente ${S.artefakte.length} / ${ERBAUER.length}`, W - 14, ly, '#ffd86b', 'right', 9); ly += 13; }
     label(c, `Waffe: ${waffe().name}` + (waffenFrei().length > 1 ? ' (Q)' : ''), TL + 14, TT + 82, waffe().farbe, 'left', 9);
     const gefahr = sys.special === 'nest' && !S.nestDown ? 'Piratennest' : ['sicher', 'Gefahr ●', 'Gefahr ●●', 'Gefahr ●●●'][sys.danger];
     label(c, sys.name.toUpperCase(), W / 2, TT + 20, '#ffffff', 'center', 13);
@@ -780,7 +909,7 @@ function makeRaum(opt) {
     const dot = (x, y, col, s = 2) => { const dx = (x - sh.x) * k, dy = (y - sh.y) * k; if (dx * dx + dy * dy < rr * rr) { c.fillStyle = col; c.fillRect(rx + dx - s / 2, ry + dy - s / 2, s, s); } };
     dot(0, 0, sys.farbe, 5); for (const p of sys.planets) { const q = planetPos(p); dot(q.x, q.y, p.market ? '#ffe9a8' : '#8a8aa0', 3); }
     for (const a of ast) dot(a.x, a.y, '#6a6478', 1.5); for (const p of pir) dot(p.x, p.y, p.ernter ? '#b6ff5a' : '#ff4d4d', 3); for (const m of mines) dot(m.x, m.y, '#ff9a4a', 2);
-    for (const wr of wracks) dot(wr.x, wr.y, '#c8b890', 3); const node = nodeIn(S.sys); if (node) dot(node.x, node.y, '#7dffb0', 4); if (station) dot(station.x, station.y, '#ff4d6d', 5); if (turm) dot(turm.x, turm.y, '#b6ff5a', 5); if (mutter) dot(mutter.x, mutter.y, '#b6ff5a', 7);
+    for (const wr of wracks) dot(wr.x, wr.y, '#c8b890', 3); const node = nodeIn(S.sys); if (node) dot(node.x, node.y, '#7dffb0', 4); if (station) dot(station.x, station.y, '#ff4d6d', 5); if (turm) dot(turm.x, turm.y, '#b6ff5a', 5); if (ruine && !ruine.offen) dot(ruine.x, ruine.y, '#ffd86b', 5); if (letzte) dot(letzte.x, letzte.y, '#ffffff', 7); if (mutter) dot(mutter.x, mutter.y, '#b6ff5a', 7);
     c.fillStyle = '#ffffff'; c.fillRect(rx - 1.5, ry - 1.5, 3, 3);
     // Hinweise
     const z = mode === 'flug' ? dockZiel() : null;
@@ -803,7 +932,9 @@ function makeRaum(opt) {
       const n = z.n;
       label(c, `${n.name} ${n.macke}. Seit ${Math.floor((S.time - n.born) / 60)} min wach.`, 96, 84, 'rgba(255,255,255,0.7)', 'left', 10);
       const lines = [['Aufgabe', `◀ ${SONDE_ROLLEN[n.rolle].name} ▶`], ['Metall im Netzlager', `${Math.floor(S.lager.metall)}  (an Bord ${S.cargo.metall || 0})`], ['Kristall im Netzlager', `${Math.floor(S.lager.kristall)}  (an Bord ${S.cargo.kristall || 0})`], ['Credits im Netzlager', `${Math.floor(S.lager.credits)}`]];
-      lines.forEach(([a, b], i) => { const y = 120 + i * 34, sel = i === dockRow; if (sel) { c.fillStyle = 'rgba(155,107,255,0.25)'; c.fillRect(92, y - 16, 456, 26); } label(c, a, 104, y, sel ? '#ffffff' : 'rgba(255,255,255,0.7)', 'left', 12); label(c, b, 536, y, sel ? '#ffd86b' : 'rgba(255,255,255,0.7)', 'right', 12); });
+      if (n.wunsch && n.wunsch.typ === 'ware') lines.push([`Wunsch: ${n.wunsch.menge} ${SONDE_WAREN.find(x => x.id === n.wunsch.ware).name} schenken`, `an Bord ${S.cargo[n.wunsch.ware] || 0} · Leertaste`]);
+      label(c, `Stufe ${klonStufe(n)} · ${SONDE_STIMMUNG[n.stimmung]}` + (n.wunsch ? ` · Wunsch: ${n.wunsch.text.replace(n.name + ' ', '')}` : ''), 96, 100, '#ff9bd0', 'left', 9);
+      lines.forEach(([a, b], i) => { const y = 124 + i * 30, sel = i === dockRow; if (sel) { c.fillStyle = 'rgba(155,107,255,0.25)'; c.fillRect(92, y - 16, 456, 26); } label(c, a, 104, y, sel ? '#ffffff' : 'rgba(255,255,255,0.7)', 'left', 12); label(c, b, 536, y, sel ? '#ffd86b' : 'rgba(255,255,255,0.7)', 'right', 12); });
       label(c, SONDE_ROLLEN[n.rolle].text + '.', 104, 268, '#b8a4ff', 'left', 10);
       label(c, '↑↓ wählen · ←→ Aufgabe ändern / entnehmen (→) / einlagern (←) · Leertaste: alles entnehmen', 104, 300, 'rgba(255,255,255,0.55)', 'left', 9);
       label(c, 'Das Netzlager teilen sich alle Klone. Pioniere bauen damit neue Klone.', 104, 316, 'rgba(255,255,255,0.55)', 'left', 9);
@@ -847,6 +978,9 @@ function makeRaum(opt) {
       if (nodes.has(i)) { c.fillStyle = 'rgba(125,255,176,0.18)'; c.beginPath(); c.arc(p.x, p.y, 11, 0, 7); c.fill(); }
       if (ern.has(i)) { c.fillStyle = 'rgba(138,63,255,0.35)'; c.beginPath(); c.arc(p.x, p.y, i === S.ernter.ursprung ? 15 : 11, 0, 7); c.fill(); c.strokeStyle = '#b6ff5a'; c.lineWidth = 1; c.stroke(); }
       if (ernterAngriff(S, i)) { c.strokeStyle = `rgba(255,90,106,${0.5 + Math.sin(t * 6) * 0.45})`; c.lineWidth = 2; c.beginPath(); c.arc(p.x, p.y, 15, 0, 7); c.stroke(); }
+      const ru = ruineIn(i);
+      if (ru && (S.visited.includes(i) || hat('karte') || nodes.has(i))) { c.fillStyle = S.ruinen[i] ? 'rgba(255,216,107,0.35)' : '#ffd86b'; c.fillRect(p.x + 7, p.y - 4, 5, 8); }
+      if (i === 0 && finaleBereit()) { c.strokeStyle = `rgba(255,255,255,${0.6 + Math.sin(t * 4) * 0.4})`; c.lineWidth = 2; c.strokeRect(p.x - 6, p.y - 22, 12, 14); }
       if (S.auftraege.some(m => m.sys === i)) { c.fillStyle = '#ffd86b'; c.beginPath(); c.moveTo(p.x, p.y - 20); c.lineTo(p.x + 4, p.y - 15); c.lineTo(p.x, p.y - 10); c.lineTo(p.x - 4, p.y - 15); c.closePath(); c.fill(); }
       c.fillStyle = s.special === 'loch' ? '#000' : s.farbe; c.beginPath(); c.arc(p.x, p.y, s.special === 'loch' ? 4 : 3.5, 0, 7); c.fill();
       if (s.special === 'loch') { c.strokeStyle = '#ff9a4a'; c.lineWidth = 1; c.stroke(); }
@@ -861,9 +995,9 @@ function makeRaum(opt) {
     const extra = { heimat: 'Heimat', loch: 'Schwarzes Loch', nebel: 'Nebel', minen: 'Minenfeld', nest: S.nestDown ? 'zerstörtes Piratennest' : 'Piratennest' }[s.special] || '';
     const maerkte = s.planets.filter(p => p.market).map(p => p.market).join(', ');
     label(c, `${s.name}${extra ? ' · ' + extra : ''} · ${['sicher', 'Gefahr ●', 'Gefahr ●●', 'Gefahr ●●●'][s.danger]} · ${s.planets.length} Planeten${s.belt ? ' · Asteroiden' : ''}`, 14, H - 36, '#ffffff', 'left', 11);
-    const at = ernterAngriff(S, karteSel), auf = S.auftraege.filter(m => m.sys === karteSel);
+    const at = ernterAngriff(S, karteSel), auf = S.auftraege.filter(m => m.sys === karteSel), ru = ruineIn(karteSel);
     const zeile2 = ern.has(karteSel) ? (karteSel === S.ernter.ursprung ? 'Ursprung der Ernter: hier ist ihr Mutterschiff.' : 'Von den Erntern besetzt: Ernte-Turm zerstören, um es zu befreien.')
-      : at ? `NOTRUF: ${n ? n.name : 'Klon'} wird angegriffen – noch ${uhr(at.t)}` : (maerkte ? 'Märkte: ' + maerkte : 'keine Märkte') + (n ? ` · Klon ${n.name} (${SONDE_ROLLEN[n.rolle].name})` : '') + (auf.length ? ` · Auftrag: ${auf[0].text}` : '');
+      : at ? `NOTRUF: ${n ? n.name : 'Klon'} wird angegriffen – noch ${uhr(at.t)}` : (maerkte ? 'Märkte: ' + maerkte : 'keine Märkte') + (n ? ` · Klon ${n.name} (${SONDE_ROLLEN[n.rolle].name})` : '') + (auf.length ? ` · Auftrag: ${auf[0].text}` : '') + (ru && (S.visited.includes(karteSel) || hat('karte')) ? (S.ruinen[karteSel] ? ' · Ruine (geöffnet)' : ' · RUINE DER ERBAUER') : '') + (karteSel === 0 && finaleBereit() ? ' · DIE LETZTE TÜR' : '');
     label(c, zeile2.length > 92 ? zeile2.slice(0, 91) + '…' : zeile2, 14, H - 20, ern.has(karteSel) ? '#c58bff' : at ? '#ff5a6a' : 'rgba(255,255,255,0.65)', 'left', 9);
     label(c, info.text, W - 14, H - 36, info.ok ? '#7dffb0' : '#ff8f7a', 'right', 11);
     label(c, 'Pfeile: Stern wählen · Leertaste: springen · G: schließen', W - 14, H - 20, 'rgba(255,255,255,0.55)', 'right', 9);
@@ -881,11 +1015,12 @@ function makeRaum(opt) {
     W = v.w || 640; H = v.h || 400; L = v.l || 0; R = v.r || 0; U = v.b || 0; TL = v.tl || 0; TT = v.tt || 0;
     if (mode === 'karte') { drawWelt(c); fenster(c, drawKarte, true); return; }
     if (mode === 'netz') { drawWelt(c); fenster(c, drawNetz, true); return; }
+    if (mode === 'geschichte') { drawWelt(c); fenster(c, drawGeschichte, true); return; }
     if (mode === 'sprung') {
       const k = sprung.t / 1.3; drawWelt(c);
       c.fillStyle = `rgba(4,2,16,${Math.min(1, k * 1.3)})`; c.fillRect(0, 0, W, H);
       for (let i = 0; i < 90; i++) { const a = i * 2.4, r0 = (i * 37 % 300) * (0.2 + k), r1 = r0 + 20 + k * 260; c.strokeStyle = `hsla(${(i * 13 + t * 200) % 360},90%,75%,${0.6 * (1 - Math.abs(k - 0.5) * 1.2)})`; c.lineWidth = 1.5; c.beginPath(); c.moveTo(W / 2 + Math.cos(a) * r0, H / 2 + Math.sin(a) * r0); c.lineTo(W / 2 + Math.cos(a) * r1, H / 2 + Math.sin(a) * r1); c.stroke(); }
-      drawShip(c, W / 2, H / 2, -Math.PI / 2, 1.4); label(c, `Sprung nach ${SYS[sprung.to].name} …`, W / 2, H - 40, '#ffffff', 'center', 13); return;
+      drawShip(c, W / 2, H / 2, -Math.PI / 2, 1.4); label(c, sprung.transfer ? `Bewusstsein wird zu ${sprung.transfer.name} übertragen …` : `Sprung nach ${SYS[sprung.to].name} …`, W / 2, H - 40, '#ffffff', 'center', 13); return;
     }
     drawWelt(c); drawHud(c);
     if (mode === 'dock') fenster(c, drawDock);
@@ -895,7 +1030,7 @@ function makeRaum(opt) {
 
   // Wird aufgerufen, wenn man aus dem Kreis zurück ins All kommt: Upgrades übernehmen
   function enter() {
-    w = sondeWerte(opt.skill);
+    w = werteMit();
     const neu = [];
     if (S.tiers) for (const id of CAT_IDS) if (w.stufe[id] > (S.tiers[id] || 0)) neu.push(`${SONDE_SYSTEME[id]} Stufe ${w.stufe[id]}`);
     const vorher = S.tiers ? S.tiers.reaktion || 0 : w.stufe.reaktion, neueWaffen = SONDE_WAFFEN.filter(x => x.ab > vorher && x.ab <= w.stufe.reaktion);
@@ -915,7 +1050,7 @@ function makeRaum(opt) {
     update, draw, enter, save, G,
     werte: () => w,
     status: () => ({ sys: sys.name, danger: sys.danger, hull: S.ship.hull, shield, fuel: S.fuel, tank: w.tank, credits: S.credits, cargo: { ...S.cargo }, used: cargoUsed(), fracht: w.fracht,
-      netz: netzSysteme(), total: TOTAL, nodes: netzListe().map(n => ({ ...n, sysName: SYS[n.sys].name, danger: SYS[n.sys].danger, leistung: ernterAngriff(S, n.sys) ? `WIRD ANGEGRIFFEN · ${uhr(ernterAngriff(S, n.sys).t)}` : sondeLeistung(G, S, n, w).text })), ernter: S.ernter, auftraege: S.auftraege.map(m => m.text), waffe: waffe(), waffen: waffenFrei(), klone: S.nodes.length, lager: S.lager, log: S.log.slice(-6), mode, kosten: sondeKosten(w) }),
+      netz: netzSysteme(), total: TOTAL, nodes: netzListe().map(n => ({ ...n, stufe: klonStufe(n), sysName: SYS[n.sys].name, danger: SYS[n.sys].danger, leistung: ernterAngriff(S, n.sys) ? `WIRD ANGEGRIFFEN · ${uhr(ernterAngriff(S, n.sys).t)}` : sondeLeistung(G, S, n, w).text })), ernter: S.ernter, auftraege: S.auftraege.map(m => m.text), chronik: S.artefakte.map(a => ERBAUER.find(e => e.art === a)), finale: !!S.finale, gedenken: S.gedenken, waffe: waffe(), waffen: waffenFrei(), klone: S.nodes.length, lager: S.lager, log: S.log.slice(-6), mode, kosten: sondeKosten(w) }),
     test: () => ({ S, sys, ast, pir, pick, mode, build, dockT, station, turm, mutter, wracks }), goto: i => betreten(i, SYS[i].nb[0]), // für Testprogramme
     kill: typ => { if (typ === 'turm' && turm) schaden({ o: turm, typ: 'turm' }, 1e9); if (typ === 'mutter' && mutter) schaden({ o: mutter, typ: 'mutter' }, 1e9); if (typ === 'drohnen') for (const p of pir.slice()) if (p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); if (typ === 'piraten') for (const p of pir.slice()) if (!p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); },
     reset: () => { S = sondeNeu(); betreten(0); enter(); }
