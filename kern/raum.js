@@ -33,7 +33,7 @@ function makeRaum(opt) {
   // Flüchtiger Zustand im aktuellen System
   let sys, ast, pir, bul, pick, mines, wracks, parts, station, flare, build, cam = { x: 0, y: 0 }, starsBg;
   let mode = 'flug', dockT = null, dockRow = 0, karteSel = 0, sprung = null, totT = 0, banner = null, shield = w.schild, noDmg = 9, fireCd = 0, blitz = [];
-  let komet = null, kometT = 60, immun = 0, dashCd = 0, dashMax = 3, dashT = 0, floats = [], blitzBild = 0, kombo = 0, komboT = 0, erfolgT = 0;
+  let ziel = null, zielA = 0, komet = null, kometT = 60, immun = 0, dashCd = 0, dashMax = 3, dashT = 0, floats = [], blitzBild = 0, kombo = 0, komboT = 0, erfolgT = 0;
   let ruine = null, letzte = null, geschichte = null, turm = null, mutter = null, dronT = 0, flamme = false, netzSel = 0, netzTop = 0, saveT = 0, spawnT = 0, astT = 0, hint = '', hintT = 0, fullT = 0, t = 0, shake = 0;
   const rep = makeRepeater(0.3, 0.09);
 
@@ -517,7 +517,7 @@ function makeRaum(opt) {
     noDmg += dt; if (noDmg > 2) shield = Math.min(w.schild, shield + w.regen * dt);
     // Schießen
     if (pressed.weapon) { const L = waffenFrei(), k = (L.indexOf(waffe()) + 1) % L.length; S.waffe = L[k].id; say(`Waffe: ${L[k].name} – ${L[k].text}`); }
-    feuern(dt);
+    feuern(dt); if (!keys.action) zielen(560);
     // Replikator
     if (build) { build.t += dt; if (Math.random() < 0.5) parts.push({ x: sh.x + (Math.random() - 0.5) * 60, y: sh.y + (Math.random() - 0.5) * 60, vx: (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 20, life: 0.6, col: '#7dffb0' }); if (build.t >= build.T) fertigGebaut(); }
     welt(dt);
@@ -528,17 +528,33 @@ function makeRaum(opt) {
     const sh = S.ship, px = -Math.sin(sh.a) * off, py = Math.cos(sh.a) * off;
     bul.push({ x: sh.x + Math.cos(a) * 18 + px, y: sh.y + Math.sin(a) * 18 + py, vx: sh.vx + Math.cos(a) * sp, vy: sh.vy + Math.sin(a) * sp, life: 1.1, mine: true, dmg: w.dmg, r: 2.5, col: waffe().farbe, ...extra });
   }
+  // Zielhilfe: Die Waffen richten sich selbst auf den nächsten Feind in Reichweite (mit Vorhalt).
+  // Asteroiden werden nur anvisiert, wenn die Sonde grob in ihre Richtung schaut.
+  function zielen(tempo) {
+    const sh = S.ship; let best = null, bw = 1e9;
+    for (const z of ziele()) {
+      if (z.typ === 'mine') continue;
+      const dx = z.o.x - sh.x, dy = z.o.y - sh.y, d = Math.hypot(dx, dy) - z.r, da = Math.abs(((Math.atan2(dy, dx) - sh.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+      const feind = z.typ !== 'ast';
+      if (d > (feind ? 520 : 300) || (!feind && da > 0.6)) continue;
+      const wert = d + da * 90 + (feind ? 0 : 400); // Feinde gehen vor, dann das Nächste und was vor der Nase liegt
+      if (wert < bw) { bw = wert; best = z; }
+    }
+    ziel = best ? best.o : null; zielA = sh.a;
+    if (best) { const o = best.o, d = Math.hypot(o.x - sh.x, o.y - sh.y), tf = d / tempo; zielA = Math.atan2(o.y + ((o.vy || 0) - sh.vy) * tf - sh.y, o.x + ((o.vx || 0) - sh.vx) * tf - sh.x); }
+  }
   function feuern(dt) {
     const sh = S.ship, wf = waffe(), st = w.stufe.reaktion; fireCd -= dt; blitz = [];
+    zielen(wf.id === 'blasen' ? 260 : wf.id === 'sucher' ? 360 : 560); const za = zielA;
     if (!keys.action) return;
     if (wf.id === 'kette') return kettenblitz(dt, st);
     if (fireCd > 0) return;
-    if (wf.id === 'puls') { fireCd = w.feuer; schuss(sh.a, 560); }
-    else if (wf.id === 'zwilling') { fireCd = w.feuer * 1.1; schuss(sh.a, 560, { dmg: w.dmg * 0.8 }, -6); schuss(sh.a, 560, { dmg: w.dmg * 0.8 }, 6); }
-    else if (wf.id === 'faecher') { fireCd = w.feuer * 1.35; const n = st >= 10 ? 5 : 3; for (let k = 0; k < n; k++) schuss(sh.a + (k - (n - 1) / 2) * 0.16, 540, { dmg: w.dmg * 0.75 }); }
-    else if (wf.id === 'blasen') { fireCd = 0.55; schuss(sh.a, 260, { r: 12, life: 1.8, dmg: w.dmg * 2.4, splash: 62, blase: true }); Klang.tone(420 + Math.random() * 80, 0.12); return; }
-    else if (wf.id === 'sucher') { fireCd = 0.45; for (const o of [-0.5, 0.5]) schuss(sh.a + o, 360, { life: 2.4, dmg: w.dmg * 1.5, homing: true, r: 3 }); }
-    else if (wf.id === 'nova') { fireCd = 1; for (let k = 0; k < 14; k++) schuss(sh.a + k / 14 * Math.PI * 2, 420, { dmg: w.dmg * 0.9, life: 0.9 }); Klang.tone(300, 0.2); return; }
+    if (wf.id === 'puls') { fireCd = w.feuer; schuss(za, 560); }
+    else if (wf.id === 'zwilling') { fireCd = w.feuer * 1.1; schuss(za, 560, { dmg: w.dmg * 0.8 }, -6); schuss(za, 560, { dmg: w.dmg * 0.8 }, 6); }
+    else if (wf.id === 'faecher') { fireCd = w.feuer * 1.35; const n = st >= 10 ? 5 : 3; for (let k = 0; k < n; k++) schuss(za + (k - (n - 1) / 2) * 0.16, 540, { dmg: w.dmg * 0.75 }); }
+    else if (wf.id === 'blasen') { fireCd = 0.55; schuss(za, 260, { r: 12, life: 1.8, dmg: w.dmg * 2.4, splash: 62, blase: true }); Klang.tone(420 + Math.random() * 80, 0.12); return; }
+    else if (wf.id === 'sucher') { fireCd = 0.45; for (const o of [-0.5, 0.5]) schuss(za + o, 360, { life: 2.4, dmg: w.dmg * 1.5, homing: true, r: 3 }); }
+    else if (wf.id === 'nova') { fireCd = 1; for (let k = 0; k < 14; k++) schuss(za + k / 14 * Math.PI * 2, 420, { dmg: w.dmg * 0.9, life: 0.9 }); Klang.tone(300, 0.2); return; }
     Klang.tone(990 + Math.random() * 60, 0.03);
   }
   // Ziele für Flächenschaden, Blitz und Zielsuche
@@ -561,7 +577,7 @@ function makeRaum(opt) {
   function kettenblitz(dt, st) {
     const sh = S.ship, L = ziele(), spruenge = 1 + Math.floor(st / 4), done = new Set();
     let best = null, bd = 320;
-    for (const z of L) { const dx = z.o.x - sh.x, dy = z.o.y - sh.y, d = Math.hypot(dx, dy) - z.r, da = Math.abs(((Math.atan2(dy, dx) - sh.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI); if (da < 0.75 && d < bd) { bd = d; best = z; } }
+    for (const z of L) { const dx = z.o.x - sh.x, dy = z.o.y - sh.y, d = Math.hypot(dx, dy) - z.r, da = Math.abs(((Math.atan2(dy, dx) - sh.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI); if ((da < 0.75 || z.typ !== 'ast') && d < bd) { bd = d; best = z; } }
     let from = { x: sh.x + Math.cos(sh.a) * 16, y: sh.y + Math.sin(sh.a) * 16 };
     if (!best) { blitz.push([from, { x: sh.x + Math.cos(sh.a) * 110, y: sh.y + Math.sin(sh.a) * 110 }]); return; }
     for (let k = 0; best && k <= spruenge; k++) {
@@ -1063,6 +1079,12 @@ function makeRaum(opt) {
       if (noDmg < 0.5 && shield > 0) { const al = 1 - noDmg * 2; c.globalCompositeOperation = 'lighter'; glow(c, x, y, 40, '#5ab0ff', al * 0.5); c.strokeStyle = `rgba(150,215,255,${al})`; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 24, 0, 7); c.stroke(); c.strokeStyle = `rgba(150,215,255,${al * 0.5})`; c.lineWidth = 1; for (let k = 0; k < 6; k++) { const b = k * Math.PI / 3 + t; c.beginPath(); c.arc(x, y, 24, b, b + 0.5); c.stroke(); } c.globalCompositeOperation = 'source-over'; }
       if (build) { c.strokeStyle = 'rgba(125,255,176,0.25)'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 31, 0, 7); c.stroke(); c.strokeStyle = '#7dffb0'; c.beginPath(); c.arc(x, y, 31, -Math.PI / 2, -Math.PI / 2 + build.t / build.T * Math.PI * 2); c.stroke(); }
       if (dashCd > 0 && mode === 'flug') { c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 27, -Math.PI / 2, -Math.PI / 2 + (1 - dashCd / dashMax) * Math.PI * 2); c.stroke(); }
+    }
+    // ---- Zielmarke der Zielhilfe ----
+    if (ziel && !ziel.dead && mode === 'flug') {
+      const zx = ziel.x + ox, zy = ziel.y + oy, zr = (ziel.r || (ziel.elite ? 24 : 16)) + 8 + Math.sin(t * 6) * 1.5;
+      c.strokeStyle = keys.action ? 'rgba(255,120,120,0.95)' : 'rgba(255,255,255,0.55)'; c.lineWidth = 1.5;
+      for (let k = 0; k < 4; k++) { const b = k * Math.PI / 2 + t * 1.2; c.beginPath(); c.arc(zx, zy, zr, b, b + 0.7); c.stroke(); }
     }
     // ---- Schwebende Texte ----
     for (const f of floats) { c.globalAlpha = clamp(f.life * 1.6, 0, 1); label(c, f.text, f.x + ox, f.y + oy, f.col, 'center', f.size || 10); } c.globalAlpha = 1;

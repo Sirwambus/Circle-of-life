@@ -407,19 +407,41 @@ function doorOpenness(p, door, range = 90) {
 }
 // Eine Tür, die in jeder Welt anders eingefärbt wird. Durch den Spalt leuchtet die nächste Welt.
 function paintDoor(c, r, o) {
+  const tt = performance.now() / 1000, op = o.open || 0, cx = r.x + r.w / 2;
   c.save();
-  if (o.glow) { c.shadowColor = o.glow; c.shadowBlur = 16; }
-  c.fillStyle = o.frame; c.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 3);
-  c.shadowBlur = 0;
-  c.fillStyle = o.light; c.fillRect(r.x, r.y, r.w, r.h);
-  if (o.open > 0) { // Lichtkegel auf den Boden
-    c.globalAlpha = 0.35 * o.open; c.fillStyle = o.light;
-    c.beginPath(); c.moveTo(r.x, r.y + r.h); c.lineTo(r.x + r.w, r.y + r.h);
-    c.lineTo(r.x + r.w + 14 * o.open, r.y + r.h + 18 * o.open); c.lineTo(r.x - 14 * o.open, r.y + r.h + 18 * o.open); c.fill();
-    c.globalAlpha = 1;
+  // Lichthof hinter der Tür: stärker, je weiter sie offen steht
+  if (o.glow || op > 0) {
+    const gr = Math.max(r.w, r.h) * (0.9 + op * 0.9), g = c.createRadialGradient(cx, r.y + r.h / 2, 2, cx, r.y + r.h / 2, gr);
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.25 + op * 0.45;
+    g.addColorStop(0, o.glow || o.light); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(cx - gr, r.y + r.h / 2 - gr, gr * 2, gr * 2);
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
   }
-  const pw = r.w * (1 - 0.78 * (o.open || 0));
+  // Rahmen mit Bogen
+  c.fillStyle = o.frame; c.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 3);
+  c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(r.x - 3, r.y - 3, r.w + 6, 1.5); c.fillRect(r.x - 3, r.y - 3, 1.5, r.h + 3);
+  c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(r.x + r.w + 1.5, r.y - 3, 1.5, r.h + 3);
+  // Das Licht dahinter: Verlauf mit wandernden Lichtfäden
+  c.fillStyle = o.light; c.fillRect(r.x, r.y, r.w, r.h);
+  const lg = c.createLinearGradient(0, r.y, 0, r.y + r.h); lg.addColorStop(0, 'rgba(255,255,255,0.55)'); lg.addColorStop(0.5, 'rgba(255,255,255,0.1)'); lg.addColorStop(1, 'rgba(255,255,255,0.4)');
+  c.fillStyle = lg; c.fillRect(r.x, r.y, r.w, r.h);
+  if (op > 0) {
+    c.save(); c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip(); c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 1;
+    for (let k = 0; k < 4; k++) { const yy = r.y + ((tt * 30 + k * r.h / 4) % r.h); c.beginPath(); c.moveTo(r.x, yy); c.lineTo(r.x + r.w, yy - 6); c.stroke(); }
+    c.restore();
+    // Lichtkegel auf den Boden und Strahlen
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.4 * op; c.fillStyle = o.light;
+    c.beginPath(); c.moveTo(r.x, r.y + r.h); c.lineTo(r.x + r.w, r.y + r.h);
+    c.lineTo(r.x + r.w + 16 * op, r.y + r.h + 20 * op); c.lineTo(r.x - 16 * op, r.y + r.h + 20 * op); c.fill();
+    c.globalAlpha = 1;
+    // aufsteigende Funken
+    c.fillStyle = '#ffffff';
+    for (let k = 0; k < 6; k++) { const f = (tt * 0.5 + k / 6) % 1, px = r.x + ((k * 37) % 100) / 100 * r.w + Math.sin(tt * 2 + k) * 3; c.globalAlpha = (1 - f) * op; c.fillRect(px, r.y + r.h - f * r.h * 1.1, 1.6, 1.6); }
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+  }
+  // Türblatt
+  const pw = r.w * (1 - 0.78 * op);
   c.fillStyle = o.panel; c.fillRect(r.x, r.y, pw, r.h);
+  const pg = c.createLinearGradient(r.x, 0, r.x + pw, 0); pg.addColorStop(0, 'rgba(255,255,255,0.10)'); pg.addColorStop(1, 'rgba(0,0,0,0.22)'); c.fillStyle = pg; c.fillRect(r.x, r.y, pw, r.h);
   if (pw > 8) {
     c.strokeStyle = o.frame; c.globalAlpha = 0.5; c.lineWidth = 1;
     c.strokeRect(r.x + 4.5, r.y + 4.5, pw - 9, r.h * 0.4); c.strokeRect(r.x + 4.5, r.y + r.h * 0.5 + 0.5, pw - 9, r.h * 0.42);
@@ -443,7 +465,10 @@ function makeRepeater(first = 0.24, next = 0.11) {
 }
 function label(c, text, x, y, color, align = 'left', size = 12) {
   c.font = `600 ${size}px "IBM Plex Mono", monospace`; c.fillStyle = color; c.textAlign = align;
-  c.fillText(text, x, y); c.textAlign = 'left';
+  // Feiner Schatten, damit Schrift auf jedem Hintergrund lesbar bleibt (nur wenn das Spiel keinen eigenen gesetzt hat)
+  if (!c.shadowBlur) { c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = 3; c.fillText(text, x, y); c.shadowBlur = 0; c.shadowColor = 'rgba(0,0,0,0)'; }
+  else c.fillText(text, x, y);
+  c.textAlign = 'left';
 }
 function flashOverlay(c, a, rgb = '255,80,60') { if (a > 0) { c.fillStyle = `rgba(${rgb},${a})`; c.fillRect(0, 0, W, H); } }
 // Kreis gegen Rechteck: liefert Normale und Eindringtiefe oder null
@@ -472,12 +497,16 @@ function makeFinale(light) {
   let t = -1; const rect = { x: W / 2 - 24, y: H / 2 - 56, w: 48, h: 90 };
   return {
     rect, get active() { return t >= 0; },
-    start() { if (t < 0) t = 0; },
+    start() { if (t < 0) { t = 0; fx.konfetti(W / 2, H / 2 - 10, light); } },
     update(dt) { t += dt; return t > 0.6 && (pressed.action || pressed.up); },
     draw(c, frame, panel) {
       if (t < 0) return;
       c.save(); c.globalAlpha = clamp(t / 0.6, 0, 1);
       c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, 0, W, H);
+      // Strahlenkranz hinter der Tür
+      c.save(); c.translate(W / 2, rect.y + rect.h / 2); c.rotate(t * 0.25); c.globalCompositeOperation = 'lighter'; c.fillStyle = light;
+      for (let k = 0; k < 12; k++) { c.rotate(Math.PI / 6); c.globalAlpha = 0.10 + 0.05 * Math.sin(t * 3 + k); c.beginPath(); c.moveTo(0, 0); c.lineTo(190, -16); c.lineTo(190, 16); c.closePath(); c.fill(); }
+      c.restore(); c.globalAlpha = clamp(t / 0.6, 0, 1);
       paintDoor(c, rect, { frame, panel, knob: '#ffffff', light, glow: light, open: 0.4 + 0.2 * Math.sin(t * 3) });
       label(c, 'Geschafft! Leertaste / A: durch die Tür', W / 2, rect.y + rect.h + 34, '#ffffff', 'center', 13);
       c.restore();
@@ -511,7 +540,14 @@ function platformPhysics(p, dt, T, solidAt, jumpPressed, jumpHeld) {
 }
 
 let stats = { deaths: 0, time: 0 };
-const died = () => stats.deaths++;
+const died = () => { stats.deaths++; fx.wackel = 0.35; fx.rot = 0.45; };
+// Effekte über allen Spielen: Wackeln und roter Blitz bei Fehlversuchen, Konfetti bei Erfolg
+const fx = {
+  wackel: 0, rot: 0, teile: [],
+  konfetti(x, y, col) { const F = [col, '#ffffff', '#ffd86b', '#ff3fa4', '#3fb8ff', '#2fd4a5']; for (let k = 0; k < 70; k++) { const a = Math.random() * 7, v = 60 + Math.random() * 260; this.teile.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, life: 1 + Math.random() * 1.2, col: F[k % F.length], rot: Math.random() * 7, vr: (Math.random() - 0.5) * 12, s: 2 + Math.random() * 3 }); } },
+  update(dt) { this.wackel = Math.max(0, this.wackel - dt); this.rot = Math.max(0, this.rot - dt * 1.5); for (const p of this.teile) { p.vy += 260 * dt; p.vx *= 1 - dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.life -= dt; } this.teile = this.teile.filter(p => p.life > 0); },
+  draw(c) { for (const p of this.teile) { c.save(); c.globalAlpha = clamp(p.life, 0, 1); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.col; c.fillRect(-p.s, -p.s * 0.5, p.s * 2, p.s); c.restore(); } if (this.rot > 0) { const g = c.createRadialGradient(W / 2, H / 2, 120, W / 2, H / 2, 420); g.addColorStop(0, 'rgba(255,40,60,0)'); g.addColorStop(1, `rgba(255,40,60,${this.rot})`); c.fillStyle = g; c.fillRect(0, 0, W, H); } }
+};
 
 /* ---------- Liste der Welten (einfach -> komplex) ---------- */
 const WORLDS = [
@@ -1042,7 +1078,7 @@ function update(dt) {
     stats.time += dt;
     if (pressed.reset) world = GAMES[gi].make(catOf(GAMES[gi]).color, li);
     world.update(dt);
-    if (world.done) { phase = 'enter'; pt = 0; doorR = world.door(); }
+    if (world.done) { phase = 'enter'; pt = 0; doorR = world.door(); const dc = center(doorR); fx.konfetti(dc.x, dc.y, catOf(GAMES[gi]).color); Klang.chord(); }
   } else if (phase === 'intro') {
     pt += dt;
     if (pt > 2.2 || (pt > 0.5 && Object.keys(pressed).length)) phase = 'play';
@@ -1058,6 +1094,7 @@ function update(dt) {
       }
     }
   }
+  fx.update(dt);
   Klang.tick();
   for (const k in pressed) delete pressed[k];
 }
@@ -1068,8 +1105,25 @@ function draw() {
     ctx.setTransform(view.kr, 0, 0, view.kr, 0, 0); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     return raum.draw(ctx, view.raum);
   }
-  if (view.full) { drawGame(gctx); return present(); }
-  drawGame(ctx);
+  drawGame(gctx); veredeln();
+  if (view.full) return present();
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(gcv, 0, 0);
+}
+// Feinschliff für alle Spiele: weicher Lichtschein um helle Stellen, dunklerer Bildrand, Konfetti, Wackeln
+const bcv = document.createElement('canvas'); bcv.width = 160; bcv.height = 100; const bctx = bcv.getContext('2d');
+let randBild = null, hell = 0.5, hellT = 0;
+function veredeln() {
+  const c = gctx; c.setTransform(2, 0, 0, 2, 0, 0); c.globalAlpha = 1; c.shadowBlur = 0;
+  fx.draw(c);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.globalCompositeOperation = 'copy'; bctx.drawImage(gcv, 0, 0, 160, 100);
+  // Helle Spiele brauchen keinen zusätzlichen Schein: alle paar Bilder die Helligkeit messen
+  if (hellT-- <= 0) { hellT = 20; try { const d = bctx.getImageData(0, 0, 160, 100).data; let sum = 0; for (let i = 0; i < d.length; i += 64) sum += d[i] * 0.3 + d[i + 1] * 0.6 + d[i + 2] * 0.1; hell = sum / (d.length / 64) / 255; } catch (e) { hell = 0.5; } }
+  const schein = 0.2 * Math.pow(1 - hell, 2.2);
+  c.imageSmoothingEnabled = true; c.globalCompositeOperation = 'lighter'; c.globalAlpha = schein; if (schein > 0.01) c.drawImage(bcv, -8, -5, 1296, 810); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+  if (!randBild) { randBild = document.createElement('canvas'); randBild.width = 320; randBild.height = 200; const r = randBild.getContext('2d'), g = r.createRadialGradient(160, 100, 90, 160, 100, 200); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,10,0.34)'); r.fillStyle = g; r.fillRect(0, 0, 320, 200); }
+  c.drawImage(randBild, 0, 0, 1280, 800);
+  if (fx.wackel > 0) { const k = fx.wackel * 22; bctx.globalCompositeOperation = 'copy'; c.globalCompositeOperation = 'copy'; c.drawImage(gcv, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k); c.globalCompositeOperation = 'source-over'; }
 }
 function drawGame(ctx) {
   ctx.setTransform(2, 0, 0, 2, 0, 0);
