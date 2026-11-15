@@ -351,3 +351,29 @@ function sondeRuinen(G, S) {
   const L = G.systems.filter(s => s.i && s.special !== 'nest' && !(S.ernter && s.i === S.ernter.ursprung)).sort((a, b) => a.hops - b.hops || a.i - b.i);
   return ERBAUER.map((e, k) => ({ sys: L[Math.round(1 + k * (L.length - 2) / (ERBAUER.length - 1))].i, nr: k }));
 }
+
+// =====================================================================
+// ERFOLGE: kleine Ziele mit Belohnung. ok(S, w, netz) prüft, ob einer erreicht ist.
+// =====================================================================
+const SONDE_ERFOLGE = [
+  { id: 'klon1', name: 'Nicht mehr allein', text: 'Den ersten Klon gebaut', lohn: 100, ok: S => S.klone >= 1 },
+  { id: 'klon5', name: 'Kleine Familie', text: '5 Klone im Netz', lohn: 300, ok: S => S.nodes.length >= 5 },
+  { id: 'netz20', name: 'Halbe Galaxie', text: 'Klone in 20 Systemen', lohn: 1000, ok: (S, w, netz) => netz >= 20 },
+  { id: 'netz40', name: 'Überall', text: 'Klone in allen 40 Systemen', lohn: 5000, ok: S => !!S.sieg },
+  { id: 'pirat10', name: 'Kopfgeldjäger', text: '10 Piraten besiegt', lohn: 200, ok: S => S.stat.piraten >= 10 },
+  { id: 'pirat50', name: 'Schrecken der Piraten', text: '50 Piraten besiegt', lohn: 800, ok: S => S.stat.piraten >= 50 },
+  { id: 'kapitaen', name: 'Kapitänsmütze', text: 'Einen Piratenkapitän besiegt', lohn: 250, ok: S => S.stat.kapitaene >= 1 },
+  { id: 'kombo5', name: 'Kettenreaktion', text: 'Eine Kombo von 5 Abschüssen', lohn: 300, ok: S => S.stat.kombo >= 5 },
+  { id: 'komet', name: 'Sternschnuppenfänger', text: 'Einen Kometen aufgebrochen', lohn: 150, ok: S => S.stat.kometen >= 1 },
+  { id: 'nest', name: 'Ausgeräuchert', text: 'Das Piratennest zerstört', lohn: 1000, ok: S => !!S.nestDown },
+  { id: 'gerettet3', name: 'Schutzengel', text: '3 Klone vor den Erntern gerettet', lohn: 500, ok: S => S.stat.gerettet >= 3 },
+  { id: 'befreit3', name: 'Befreier', text: '3 Systeme von den Erntern befreit', lohn: 600, ok: S => S.ernter && S.ernter.befreit >= 3 },
+  { id: 'mutter', name: 'Blütenpflücker', text: 'Das Mutterschiff der Ernter besiegt', lohn: 3000, ok: S => S.stat.mutter >= 1 },
+  { id: 'ruine1', name: 'Türöffner', text: 'Die erste Ruine der Erbauer geöffnet', lohn: 200, ok: S => S.artefakte.length >= 1 },
+  { id: 'ruine7', name: 'Erbe der Erbauer', text: 'Alle 7 Fragmente gefunden', lohn: 2000, ok: S => S.artefakte.length >= 7 },
+  { id: 'finale', name: 'Heimkehr', text: 'Die letzte Tür durchschritten', lohn: 5000, ok: S => !!S.finale },
+  { id: 'auftrag5', name: 'Fliegender Händler', text: '5 Aufträge erfüllt', lohn: 400, ok: S => S.stat.auftraege >= 5 },
+  { id: 'wunsch5', name: 'Guter Zuhörer', text: '5 Wünsche von Klonen erfüllt', lohn: 400, ok: S => S.stat.wuensche >= 5 },
+  { id: 'reich', name: 'Sternentaler', text: '5000 Credits auf einmal besessen', lohn: 500, ok: S => S.credits >= 5000 },
+  { id: 'arsenal', name: 'Arsenal', text: 'Alle 7 Waffen freigeschaltet', lohn: 1000, ok: (S, w) => w.stufe.reaktion >= 14 }
+];

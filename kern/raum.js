@@ -13,6 +13,7 @@ function makeRaum(opt) {
   try { S = JSON.parse(localStorage.getItem(SAVE)); } catch (e) {}
   if (!S || S.v !== 1) S = sondeNeu();
   S.auftraege = S.auftraege || []; S.angebote = S.angebote || {}; ernterInit(G, S);
+  S.stat = Object.assign({ piraten: 0, kapitaene: 0, drohnen: 0, kometen: 0, kombo: 0, gerettet: 0, auftraege: 0, wuensche: 0, mutter: 0, tueren: 0 }, S.stat || {}); S.erfolge = S.erfolge || {};
   S.artefakte = S.artefakte || []; S.ruinen = S.ruinen || {}; S.gedenken = S.gedenken || []; S.transferBis = S.transferBis || 0;
   for (const n of S.nodes) { n.xp = n.xp || 0; n.stimmung = n.stimmung ?? 1; if (n.wunschT === undefined) n.wunschT = 150 + Math.random() * 240; }
   const RUINEN = sondeRuinen(G, S), ruineIn = i => RUINEN.find(r => r.sys === i);
@@ -32,6 +33,7 @@ function makeRaum(opt) {
   // Flüchtiger Zustand im aktuellen System
   let sys, ast, pir, bul, pick, mines, wracks, parts, station, flare, build, cam = { x: 0, y: 0 }, starsBg;
   let mode = 'flug', dockT = null, dockRow = 0, karteSel = 0, sprung = null, totT = 0, banner = null, shield = w.schild, noDmg = 9, fireCd = 0, blitz = [];
+  let komet = null, kometT = 60, immun = 0, dashCd = 0, dashMax = 3, dashT = 0, floats = [], blitzBild = 0, kombo = 0, komboT = 0, erfolgT = 0;
   let ruine = null, letzte = null, geschichte = null, turm = null, mutter = null, dronT = 0, flamme = false, netzSel = 0, netzTop = 0, saveT = 0, spawnT = 0, astT = 0, hint = '', hintT = 0, fullT = 0, t = 0, shake = 0;
   const rep = makeRepeater(0.3, 0.09);
 
@@ -61,7 +63,7 @@ function makeRaum(opt) {
     if (sys.special === 'minen') for (let k = 0; k < 28; k++) { const a = R() * Math.PI * 2, r = 450 + R() * 900; mines.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, vx: 0, vy: 0, ph: R() * 6 }); }
     if (!(S.wracks || {})[i]) for (let k = 0; k < sys.wracks; k++) { const a = R() * Math.PI * 2, r = 300 + R() * 1000; wracks.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, a: R() * 6, k, tuer: R() < 0.5 }); }
     if (sys.special === 'nest' && !S.nestDown) station = { x: 900, y: -420, hp: 300, max: 300, cd: 2, spin: 0 };
-    turm = null; mutter = null; dronT = 4;
+    turm = null; mutter = null; dronT = 4; komet = null; kometT = 45 + R() * 70; floats = []; Grafik.raeumen();
     const rr = ruineIn(i); ruine = rr ? { ...rr, x: Math.cos(sys.seed % 6) * 720, y: Math.sin(sys.seed % 6) * 720, offen: !!S.ruinen[i] } : null;
     letzte = i === 0 && finaleBereit() ? { x: 0, y: -(sys.sr + 300) } : null;
     for (const a of S.ernter.angriffe) { a.kampf = false; a.welle = false; }
@@ -99,8 +101,11 @@ function makeRaum(opt) {
   }
   function neuerPirat(R = Math.random) {
     const lv = sys.danger + (sys.special === 'nest' && !S.nestDown ? 1 : 0), a = R() * Math.PI * 2, d = 900 + R() * 400;
-    pir.push({ x: S.ship.x + Math.cos(a) * d, y: S.ship.y + Math.sin(a) * d, vx: 0, vy: 0, a: a + Math.PI, hp: 5 + lv * 5, max: 5 + lv * 5,
-      sp: 150 + lv * 30, dmg: 4 + lv * 3, rate: 1.5 - lv * 0.2, cd: 2 + R() * 2, lv, strafe: R() < 0.5 ? 1 : -1 });
+    // Manchmal führt ein Kapitän die Piraten an: zäher, dreifacher Schuss, fette Beute
+    const elite = lv >= 1 && !pir.some(p => p.elite) && R() < 0.16, hp = (5 + lv * 5) * (elite ? 3.5 : 1);
+    pir.push({ x: S.ship.x + Math.cos(a) * d, y: S.ship.y + Math.sin(a) * d, vx: 0, vy: 0, a: a + Math.PI, hp, max: hp,
+      sp: 150 + lv * 30 - (elite ? 15 : 0), dmg: 4 + lv * 3, rate: 1.5 - lv * 0.2, cd: 2 + R() * 2, lv, strafe: R() < 0.5 ? 1 : -1, elite });
+    if (elite && mode === 'flug') say('Ein Piratenkapitän! Er trägt fette Beute.', 3);
   }
   // Drohnen der Ernter: wendiger als Piraten, violett-grün. angriff = gehört zu einer Welle gegen einen Klon
   function neueDrohne(nah, R = Math.random, angriff = false) {
@@ -109,15 +114,33 @@ function makeRaum(opt) {
       rate: 1.25 - lv * 0.12, cd: 1.5 + R() * 2, lv, strafe: R() < 0.5 ? 1 : -1, ernter: true, angriff, zielKlon: angriff && R() < 0.6 });
   }
   function boom(x, y, col, n = 18, sp = 140) {
-    for (let k = 0; k < n; k++) { const a = Math.random() * 7, v = sp * (0.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.6, col }); }
+    for (let k = 0; k < n; k++) { const a = Math.random() * 7, v = sp * (0.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.6, col, gr: 3 + Math.random() * 5 }); }
+    if (n >= 12) { // Lichtblitz und Druckwelle
+      parts.push({ x, y, vx: 0, vy: 0, life: 0.32, max: 0.32, col, blitz: sp * 0.5 });
+      parts.push({ x, y, vx: 0, vy: 0, life: 0.45, max: 0.45, col: '#ffffff', ring: sp * 0.6 });
+    }
+    if (n >= 24) { // glühende Trümmer, Krach, Wackeln
+      for (let k = 0; k < 8; k++) { const a = Math.random() * 7, v = sp * (0.2 + Math.random() * 0.5); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.9 + Math.random() * 0.6, col: '#fff0c0', gr: 2.5 }); }
+      Klang.krach(Math.min(0.5, 0.12 + n / 300), 0.3 + n / 250); shake = Math.min(1, shake + n / 150);
+    }
+    if (n >= 90) blitzBild = 0.7;
+    if (parts.length > 700) parts.splice(0, parts.length - 700);
+  }
+  // Schwebender Text; mit key werden gleiche Funde kurz hintereinander zusammengezählt
+  function schwebe(x, y, text, col, size = 10, key, n = 0) {
+    if (key) { const f = floats.find(f => f.key === key && f.life > 0.6); if (f) { f.n += n; f.text = text(f.n); f.life = 1.3; return; } floats.push({ x, y: y - 14, text: text(n), col, life: 1.3, size, key, n }); }
+    else floats.push({ x, y: y - 14, text, col, life: 1.4, size });
+    if (floats.length > 30) floats.shift();
   }
   function drop(x, y, ware, n) { if (n > 0) pick.push({ x, y, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, ware, n, life: 45 }); }
   function treffer(d) {
+    if (immun > 0) return; // im Impuls unverwundbar
+    if (shield > 0 && shield - d <= 0) { parts.push({ x: S.ship.x, y: S.ship.y, vx: 0, vy: 0, life: 0.4, max: 0.4, col: '#7ab8ff', ring: 60 }); Klang.tone(220, 0.25); }
     noDmg = 0; shake = Math.min(1, shake + d / 25);
     const s = Math.min(shield, d); shield -= s; d -= s;
     if (d > 0) { S.ship.hull -= d; Klang.tone(110, 0.2); }
     if (S.ship.hull <= 0 && mode === 'flug') {
-      mode = 'tot'; totT = 0; boom(S.ship.x, S.ship.y, '#ffd86b', 60, 260); build = null;
+      mode = 'tot'; totT = 0; boom(S.ship.x, S.ship.y, '#ffd86b', 60, 260); blitzBild = 0.6; build = null; kombo = 0;
       log('Die Sonde wurde zerstört. Lade Bewusstsein aus dem Backup …', '#ff8f7a');
     }
   }
@@ -193,7 +216,7 @@ function makeRaum(opt) {
           const pr = 2, k = pressed.action ? Math.min(Math.ceil(100 - S.ship.hull), Math.floor(S.credits / pr)) : dx > 0 && S.ship.hull < 100 && S.credits >= pr ? 1 : 0;
           if (k > 0) { S.ship.hull = Math.min(100, S.ship.hull + k); S.credits -= k * pr; }
         } else {
-          const ware = SONDE_WAREN.find(x => x.id === row), pr = sondePreis(G, S.sys, p, ware, S.time);
+          const ware = SONDE_WAREN.find(x => x.id === row), pr = preis(p, ware);
           if (dx > 0 && S.credits >= pr.kauf && cargoUsed() < w.fracht) { S.credits -= pr.kauf; S.cargo[row] = (S.cargo[row] || 0) + 1; Klang.tone(660, 0.05); }
           if ((dx < 0 || pressed.action) && (S.cargo[row] || 0) > 0) { const k = pressed.action ? S.cargo[row] : 1; S.cargo[row] -= k; S.credits += pr.verkauf * k; Klang.tone(880, 0.05); }
         }
@@ -231,7 +254,7 @@ function makeRaum(opt) {
     for (const m of S.auftraege.slice()) if (m.typ === 'liefer' && m.sys === S.sys && (S.cargo[m.ware] || 0) >= m.menge) { S.cargo[m.ware] -= m.menge; auftragFertig(m); }
   }
   function auftragFertig(m) {
-    S.auftraege = S.auftraege.filter(x => x !== m); S.credits += m.lohn;
+    S.auftraege = S.auftraege.filter(x => x !== m); S.credits += m.lohn; S.stat.auftraege++;
     log(`Auftrag erfüllt: ${m.text}. +${m.lohn} Credits.`, '#ffd86b'); banner = { t: 3.5, title: 'AUFTRAG ERFÜLLT', text: `${m.text} · +${m.lohn} Credits` }; Klang.chord(); save();
   }
   // Eine Tür öffnet sich nur, wenn man ein Spiel aus dem Kreis schafft
@@ -319,9 +342,32 @@ function makeRaum(opt) {
     }
   }
   function wunschErfuellt(n) {
-    n.wunsch = null; n.wunschT = 300 + Math.random() * 300; n.xp += 25; const vorher = n.stimmung; n.stimmung = Math.min(2, n.stimmung + 1);
+    S.stat.wuensche++; n.wunsch = null; n.wunschT = 300 + Math.random() * 300; n.xp += 25; const vorher = n.stimmung; n.stimmung = Math.min(2, n.stimmung + 1);
     log(`${n.name} freut sich riesig!` + (n.stimmung > vorher ? ` Stimmung: ${SONDE_STIMMUNG[n.stimmung]}.` : '') + ' +25 Erfahrung.', '#ff9bd0');
     banner = { t: 3, title: 'WUNSCH ERFÜLLT', text: `${n.name} ist ${SONDE_STIMMUNG[n.stimmung]} · Stufe ${klonStufe(n)}` }; Klang.chord(); save();
+  }
+
+  // ---------- Marktereignisse und Erfolge ----------
+  const MARKT_EREIGNISSE = [['Hungersnot', 'nahrung', 2.6], ['Seuche', 'medizin', 2.4], ['Bauboom', 'metall', 2.8], ['Sternenfest', 'luxus', 2], ['Technikmesse', 'technik', 2.2], ['Kristallfieber', 'kristall', 2.6]];
+  const marktAktiv = i => S.markt && S.markt.sys === i && S.time < S.markt.bis ? S.markt : null;
+  function marktEreignis() {
+    if (S.time < 150 || (S.markt && S.time < S.markt.bis + 150)) return;
+    const k = bekannt(), L = SYS.filter(s => s.i !== S.sys && k.has(s.i) && !ernterHat(S, s.i) && s.planets.some(p => p.market));
+    if (!L.length) { S.markt = { sys: -1, bis: S.time }; return; }
+    const s = L[Math.floor(Math.random() * L.length)], e = MARKT_EREIGNISSE[Math.floor(Math.random() * MARKT_EREIGNISSE.length)];
+    S.markt = { sys: s.i, name: e[0], ware: e[1], f: e[2], bis: S.time + 360 };
+    log(`${e[0]} in ${s.name}: ${SONDE_WAREN.find(x => x.id === e[1]).name} ist dort ${String(e[2]).replace('.', ',')}-mal so viel wert. Nur 6 Minuten!`, '#ffe9a8');
+  }
+  // Preise am Markt, bei einem Ereignis vervielfacht (Kauf und Verkauf, damit sich Hin-und-her-Handeln nicht lohnt)
+  function preis(p, ware) {
+    const pr = sondePreis(G, S.sys, p, ware, S.time), m = marktAktiv(S.sys);
+    return m && m.ware === ware.id ? { kauf: Math.round(pr.kauf * m.f), verkauf: Math.round(pr.verkauf * m.f), hoch: true } : pr;
+  }
+  function erfolgePruefen() {
+    for (const e of SONDE_ERFOLGE) if (!S.erfolge[e.id] && e.ok(S, w, netzSysteme())) {
+      S.erfolge[e.id] = Math.round(S.time); S.credits += e.lohn;
+      log(`Erfolg: ${e.name} – ${e.text}. +${e.lohn} Credits.`, '#ffd86b'); banner = { t: 4, title: 'ERFOLG · ' + e.name.toUpperCase(), text: `${e.text} · +${e.lohn} Credits` }; Klang.chord();
+    }
   }
 
   // ---------- Replizieren ----------
@@ -431,6 +477,13 @@ function makeRaum(opt) {
     if (pressed.use) { const z = dockZiel(); if (z) { if (Math.hypot(sh.vx, sh.vy) > 140) say('Zu schnell zum Andocken. Bremsen mit ↓.'); else if (z.typ === 'ruine') { ruineOeffnen(); return; } else if (z.typ === 'finale') { finaleStarten(); return; } else if (z.typ === 'wrack') { const wr = z.wr, g = wr.spiel; tuerSpielen({ gi: g.i, name: g.name, lvl: g.open }, () => { wr.dead = true; S.wracks = S.wracks || {}; S.wracks[S.sys] = true; drop(wr.x, wr.y, 'credits', 250 + g.open * 40); drop(wr.x, wr.y, 'technik', 5); drop(wr.x, wr.y, 'kristall', 10); log('Die Wracktür ist offen! Darin lagen Credits, Technik und Kristalle.', '#ffd86b'); banner = { t: 3.5, title: 'TÜR GEÖFFNET', text: 'Das Wrack gibt seine Schätze frei' }; Klang.chord(); }); return; }
           else { mode = 'dock'; dockT = z; dockRow = 0; Klang.tone(520, 0.15); if (z.typ === 'planet' && z.p.market && !ernterHat(S, S.sys)) liefern(); return; } } else say('Hier ist nichts zum Andocken. Flieg nah an einen Planeten oder Klon.'); }
     if (pressed.build) replizieren();
+    // Impuls: kurzer Sprung nach vorn (oder in Joystick-Richtung), dabei unverwundbar
+    dashCd -= dt; immun -= dt; dashT -= dt;
+    if (pressed.reset && dashCd <= 0) {
+      const s0 = opt.stick && opt.stick(), da = s0 && s0.on && Math.hypot(s0.x, s0.y) > 0.3 ? Math.atan2(s0.y, s0.x) : sh.a;
+      sh.vx += Math.cos(da) * 480; sh.vy += Math.sin(da) * 480; immun = 0.5; dashT = 0.4; dashMax = Math.max(1.4, 3.2 - w.stufe.tempo * 0.11); dashCd = dashMax;
+      parts.push({ x: sh.x, y: sh.y, vx: 0, vy: 0, life: 0.35, max: 0.35, col: '#9fd8ff', ring: 70 }); Klang.tone(880, 0.1);
+    }
     // Steuerung
     // Joystick (Touch): Die Sonde dreht sich in die Schubrichtung, Schub wächst mit dem Ausschlag
     const st = opt.stick && opt.stick(), analog = st && st.on && Math.hypot(st.x, st.y) > 0.2;
@@ -441,7 +494,7 @@ function makeRaum(opt) {
       schub = Math.abs(da) < 1.1 ? clamp((m - 0.3) / 0.6, 0, 1) * (1 - Math.abs(da) / 1.6) : 0;
     } else sh.a += ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * w.dreh * dt;
     flamme = schub > 0.05;
-    if (schub > 0) { sh.vx += Math.cos(sh.a) * w.schub * schub * dt; sh.vy += Math.sin(sh.a) * w.schub * schub * dt; if (Math.random() < 0.8 * schub) parts.push({ x: sh.x - Math.cos(sh.a) * 16, y: sh.y - Math.sin(sh.a) * 16, vx: -Math.cos(sh.a + (Math.random() - 0.5) * 0.5) * 120 + sh.vx, vy: -Math.sin(sh.a + (Math.random() - 0.5) * 0.5) * 120 + sh.vy, life: 0.35, col: '#ffb070' }); }
+    if (schub > 0) { sh.vx += Math.cos(sh.a) * w.schub * schub * dt; sh.vy += Math.sin(sh.a) * w.schub * schub * dt; if (Math.random() < 0.8 * schub) parts.push({ x: sh.x - Math.cos(sh.a) * 16, y: sh.y - Math.sin(sh.a) * 16, vx: -Math.cos(sh.a + (Math.random() - 0.5) * 0.5) * 120 + sh.vx, vy: -Math.sin(sh.a + (Math.random() - 0.5) * 0.5) * 120 + sh.vy, life: 0.4, col: Math.random() < 0.3 ? '#fff0c0' : '#ff9a4a', gr: 6 }); }
     if (keys.down && !analog) { sh.vx *= 1 - 2 * dt; sh.vy *= 1 - 2 * dt; }
     sh.vx *= 1 - 0.12 * dt; sh.vy *= 1 - 0.12 * dt;
     // Schwerkraft des Sterns
@@ -449,7 +502,7 @@ function makeRaum(opt) {
     // Ohne Steuereingaben hält die Lageregelung die Sonde gegen die Schwerkraft und bremst sanft
     const idle = !analog && !keys.up && !keys.down && !keys.left && !keys.right;
     if (!idle) { sh.vx -= sh.x / d * g * dt; sh.vy -= sh.y / d * g * dt; } else { sh.vx *= 1 - 0.5 * dt; sh.vy *= 1 - 0.5 * dt; }
-    const v = Math.hypot(sh.vx, sh.vy), vm = w.vmax * (sys.special === 'loch' && d < 400 ? 1.6 : 1); if (v > vm) { sh.vx *= vm / v; sh.vy *= vm / v; }
+    const v = Math.hypot(sh.vx, sh.vy), vm = w.vmax * (sys.special === 'loch' && d < 400 ? 1.6 : 1); if (v > vm) { const nv = dashT > 0 ? Math.min(v, vm * 2.6) : Math.max(vm, v - 1400 * dt); sh.vx *= nv / v; sh.vy *= nv / v; }
     sh.x += sh.vx * dt; sh.y += sh.vy * dt;
     if (d < sys.sr + 12) {
       // Vom Stern abprallen statt kleben zu bleiben
@@ -490,7 +543,7 @@ function makeRaum(opt) {
   }
   // Ziele für Flächenschaden, Blitz und Zielsuche
   function ziele() {
-    const L = []; for (const p of pir) L.push({ o: p, typ: 'pirat', r: 14 }); for (const a of ast) L.push({ o: a, typ: 'ast', r: a.r });
+    const L = []; for (const p of pir) L.push({ o: p, typ: 'pirat', r: p.elite ? 24 : 14 }); if (komet) L.push({ o: komet, typ: 'komet', r: 20 }); for (const a of ast) L.push({ o: a, typ: 'ast', r: a.r });
     for (const m of mines) L.push({ o: m, typ: 'mine', r: 10 }); if (station) L.push({ o: station, typ: 'station', r: 46 });
     if (turm) L.push({ o: turm, typ: 'turm', r: 34 }); if (mutter) L.push({ o: mutter, typ: 'mutter', r: 78 });
     return L;
@@ -500,6 +553,7 @@ function makeRaum(opt) {
     if (z.typ === 'pirat') { o.hp -= d; if (o.hp <= 0) piratWeg(o); }
     else if (z.typ === 'ast') { o.hp -= d; if (o.hp <= 0) zerbrechen(o); }
     else if (z.typ === 'mine') { o.dead = true; boom(o.x, o.y, '#ff9a4a', 24, 160); }
+    else if (z.typ === 'komet') { o.hp -= d; if (o.hp <= 0) kometWeg(); }
     else if (z.typ === 'turm') { turm.hp -= d; if (turm.hp <= 0) turmWeg(); }
     else if (z.typ === 'mutter') { S.ernter.mutter -= d; if (S.ernter.mutter <= 0) mutterWeg(); }
     else if (station) { station.hp -= d; if (station.hp <= 0) nestWeg(); }
@@ -562,14 +616,14 @@ function makeRaum(opt) {
       const pd = Math.hypot(p.x, p.y); if (pd < sys.sr + 30) { p.x *= (sys.sr + 30) / pd; p.y *= (sys.sr + 30) / pd; }
       p.cd -= dt;
       const aim = ((Math.atan2(dy, dx) - p.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      if (p.cd <= 0 && dd < 460 && Math.abs(aim) < 0.35 && mode === 'flug' && ziel === sh) { p.cd = p.rate; bul.push({ x: p.x, y: p.y, vx: p.vx + Math.cos(p.a) * 380, vy: p.vy + Math.sin(p.a) * 380, life: 1.4, dmg: p.dmg, ernter: p.ernter }); }
+      if (p.cd <= 0 && dd < 460 && Math.abs(aim) < 0.35 && mode === 'flug' && ziel === sh) { p.cd = p.rate; for (const o of p.elite ? [-0.2, 0, 0.2] : [0]) bul.push({ x: p.x, y: p.y, vx: p.vx + Math.cos(p.a + o) * 380, vy: p.vy + Math.sin(p.a + o) * 380, life: 1.4, dmg: p.dmg, ernter: p.ernter }); }
       if (node && node.rolle === 'wache' && Math.hypot(p.x - node.x, p.y - node.y) < 420) { node.cd = (node.cd || 0) - dt; if (node.cd <= 0) { node.cd = 0.5; p.hp -= 2 * w.effizienz; parts.push({ x: p.x, y: p.y, vx: 0, vy: 0, life: 0.2, col: '#7dffb0', beam: [node.x, node.y] }); if (p.hp <= 0) piratWeg(p); } }
     }
     pir = pir.filter(p => !p.dead);
     spawnT -= dt; if (spawnT <= 0) { spawnT = 22; if (pir.filter(p => !p.ernter).length < piratenQuota()) neuerPirat(); }
     // Angriffswelle abgewehrt?
     if (ang && ang.welle && !pir.some(p => p.angriff)) {
-      S.ernter.angriffe = S.ernter.angriffe.filter(x => x !== ang); const lohn = 120 + 50 * ernterStufe(S); S.credits += lohn; if (node) { node.xp += 15; node.stimmung = Math.min(2, node.stimmung + 1); }
+      S.ernter.angriffe = S.ernter.angriffe.filter(x => x !== ang); const lohn = 120 + 50 * ernterStufe(S); S.credits += lohn; S.stat.gerettet++; if (node) { node.xp += 15; node.stimmung = Math.min(2, node.stimmung + 1); }
       log(`Angriff auf ${node ? node.name : 'den Klon'} in ${sys.name} abgewehrt! Dank von allen Klonen: ${lohn} Credits.`, '#7dffb0');
       banner = { t: 4, title: 'KLON GERETTET', text: `${node ? node.name : 'Der Klon'} lebt. +${lohn} Credits` }; Klang.chord(); save();
     }
@@ -593,6 +647,18 @@ function makeRaum(opt) {
       if (station.cd <= 0 && dd < 620) { station.cd = 1.6; const a0 = Math.atan2(sh.y - station.y, sh.x - station.x); for (const o of [-0.25, 0, 0.25]) bul.push({ x: station.x, y: station.y, vx: Math.cos(a0 + o) * 330, vy: Math.sin(a0 + o) * 330, life: 2, dmg: 9 }); }
       if (dd < 58) { const nx = (sh.x - station.x) / dd, ny = (sh.y - station.y) / dd; sh.x = station.x + nx * 58; sh.y = station.y + ny * 58; sh.vx = nx * 100; sh.vy = ny * 100; treffer(8); }
     }
+    // Komet: zieht ab und zu durchs System und steckt voller Kristalle
+    kometT -= dt;
+    if (!komet && kometT <= 0 && mode === 'flug' && !mutter && !station) {
+      const a = Math.random() * Math.PI * 2, seit = (Math.random() < 0.5 ? 1 : -1) * (180 + Math.random() * 200), hp = 16 + w.dmg * 6;
+      komet = { x: sh.x - Math.cos(a) * 1250 - Math.sin(a) * seit, y: sh.y - Math.sin(a) * 1250 + Math.cos(a) * seit, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, hp, max: hp };
+      say('Ein Komet zieht durchs System! Schieß ihn auf, bevor er entkommt.', 4); Klang.tone(1320, 0.5);
+    }
+    if (komet) {
+      komet.x += komet.vx * dt; komet.y += komet.vy * dt;
+      if (Math.hypot(komet.x - sh.x, komet.y - sh.y) > 1900) { komet = null; kometT = 90 + Math.random() * 90; }
+    }
+    for (const f of floats) { f.y -= 24 * dt; f.life -= dt; } floats = floats.filter(f => f.life > 0);
     // Minen
     for (const m of mines) {
       m.ph += dt; const dd = Math.hypot(sh.x - m.x, sh.y - m.y);
@@ -614,8 +680,8 @@ function makeRaum(opt) {
       if (dd < w.traktor) { p.vx += dx / dd * 400 * dt; p.vy += dy / dd * 400 * dt; }
       p.vx *= 1 - 1.5 * dt; p.vy *= 1 - 1.5 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
       if (dd < 20) {
-        if (p.ware === 'credits') { S.credits += p.n; p.dead = true; Klang.tone(1200, 0.05); }
-        else { const k = Math.min(p.n, w.fracht - cargoUsed()); if (k > 0) { S.cargo[p.ware] = (S.cargo[p.ware] || 0) + k; p.n -= k; Klang.tone(760, 0.04); } if (p.n <= 0) p.dead = true; else if (fullT <= 0) { say('Frachtraum voll! Verkaufen oder ins Netzlager bringen.'); fullT = 4; } }
+        if (p.ware === 'credits') { S.credits += p.n; p.dead = true; Klang.tone(1200, 0.05); schwebe(sh.x, sh.y, n => `+${n} Credits`, '#ffd86b', 10, 'credits', p.n); }
+        else { const k = Math.min(p.n, w.fracht - cargoUsed()); if (k > 0) { S.cargo[p.ware] = (S.cargo[p.ware] || 0) + k; p.n -= k; Klang.tone(760, 0.04); const wn = SONDE_WAREN.find(x => x.id === p.ware).name; schwebe(sh.x, sh.y - 12, n => `+${n} ${wn}`, '#e8f6ff', 9, p.ware, k); } if (p.n <= 0) p.dead = true; else if (fullT <= 0) { say('Frachtraum voll! Verkaufen oder ins Netzlager bringen.'); fullT = 4; } }
       }
     }
     fullT -= dt; pick = pick.filter(p => !p.dead && p.life > 0);
@@ -639,8 +705,18 @@ function makeRaum(opt) {
   function piratWeg(p) {
     p.dead = true; boom(p.x, p.y, p.ernter ? '#b6ff5a' : '#ff6b6b', 30, 180); Klang.tone(140, 0.3);
     for (const m of S.auftraege) if (m.typ === 'kopf' && m.sys === S.sys && (m.feind === 'drohne') === !!p.ernter) { m.n++; if (m.n >= m.anzahl) auftragFertig(m); }
-    if (p.ernter) { drop(p.x, p.y, 'credits', 20 + p.lv * 12); if (Math.random() < 0.6) drop(p.x, p.y, 'kristall', 2); return; }
-    drop(p.x, p.y, 'credits', 15 + Math.floor(Math.random() * 25) * (1 + p.lv)); if (Math.random() < 0.5) drop(p.x, p.y, 'metall', 3); if (Math.random() < 0.25 + p.lv * 0.1) drop(p.x, p.y, ['technik', 'luxus', 'medizin'][Math.floor(Math.random() * 3)], 1 + Math.floor(Math.random() * 2));
+    // Kombo: Abschüsse kurz hintereinander vervielfachen das Kopfgeld (bis ×3)
+    kombo++; komboT = 6; S.stat.kombo = Math.max(S.stat.kombo, kombo); const mal = Math.min(3, 1 + (kombo - 1) * 0.25);
+    if (kombo >= 2) schwebe(p.x, p.y - 10, `KOMBO ×${kombo}`, '#ffd86b', 11);
+    if (p.ernter) { S.stat.drohnen++; drop(p.x, p.y, 'credits', Math.round((20 + p.lv * 12) * mal)); if (Math.random() < 0.6) drop(p.x, p.y, 'kristall', 2); return; }
+    S.stat.piraten++;
+    if (p.elite) { S.stat.kapitaene++; boom(p.x, p.y, '#ffd86b', 50, 240); drop(p.x, p.y, 'credits', Math.round((180 + p.lv * 90) * mal)); drop(p.x, p.y, 'technik', 3 + p.lv); drop(p.x, p.y, 'luxus', 2); log('Der Piratenkapitän ist besiegt! Seine Beute gehört dir.', '#ffd86b'); return; }
+    drop(p.x, p.y, 'credits', Math.round((15 + Math.floor(Math.random() * 25) * (1 + p.lv)) * mal)); if (Math.random() < 0.5) drop(p.x, p.y, 'metall', 3); if (Math.random() < 0.25 + p.lv * 0.1) drop(p.x, p.y, ['technik', 'luxus', 'medizin'][Math.floor(Math.random() * 3)], 1 + Math.floor(Math.random() * 2));
+  }
+  function kometWeg() {
+    const k = komet; k.dead = true; komet = null; kometT = 100 + Math.random() * 100; S.stat.kometen++;
+    boom(k.x, k.y, '#8fe8ff', 60, 260); for (let j = 0; j < 4; j++) drop(k.x + (Math.random() - 0.5) * 30, k.y + (Math.random() - 0.5) * 30, 'kristall', 3 + Math.floor(Math.random() * 3));
+    drop(k.x, k.y, 'credits', 80 + Math.floor(Math.random() * 140)); log('Der Komet ist aufgebrochen: Kristalle und Sternenstaub!', '#8fe8ff');
   }
   function turmWeg() {
     boom(turm.x, turm.y, '#b6ff5a', 90, 260); drop(turm.x, turm.y, 'credits', 200 + 60 * ernterStufe(S)); drop(turm.x, turm.y, 'kristall', 8);
@@ -650,7 +726,7 @@ function makeRaum(opt) {
   function mutterWeg() {
     boom(mutter.x, mutter.y, '#b6ff5a', 200, 380); drop(mutter.x, mutter.y, 'credits', 2000); drop(mutter.x, mutter.y, 'technik', 12);
     for (const p of pir) if (p.ernter) { p.dead = true; boom(p.x, p.y, '#b6ff5a', 14, 120); }
-    mutter = null; const E = S.ernter, n = E.sys.length; E.besiegt = true; E.sys = []; E.angriffe = [];
+    mutter = null; S.stat.mutter++; const E = S.ernter, n = E.sys.length; E.besiegt = true; E.sys = []; E.angriffe = [];
     log(`Das Mutterschiff ist vernichtet! Alle ${n} Ernter-Systeme sind frei.`, '#ffd86b');
     banner = { t: 6, title: 'DIE ERNTER SIND BESIEGT', text: `${n} Systeme befreit. Die Galaxie atmet auf.` }; Klang.chord(); save();
   }
@@ -672,7 +748,9 @@ function makeRaum(opt) {
     });
     // Wurde das System, in dem die Sonde gerade ist, eben übernommen? Dann wächst dort ein Turm.
     if (ernterHat(S, S.sys) && !turm && !mutter && S.sys !== S.ernter.ursprung) { const a = Math.atan2(S.ship.y, S.ship.x) + Math.PI, hp = 140 + 30 * ernterStufe(S); turm = { x: Math.cos(a) * 600, y: Math.sin(a) * 600, hp, max: hp, cd: 3, spin: 0 }; say('Die Ernter übernehmen dieses System! Ein Ernte-Turm wächst.', 4); }
-    wuensche(dt);
+    wuensche(dt); marktEreignis();
+    blitzBild = Math.max(0, blitzBild - dt * 2.2); komboT -= dt; if (komboT <= 0) kombo = 0;
+    erfolgT -= dt; if (erfolgT <= 0) { erfolgT = 1; erfolgePruefen(); }
     for (const m of S.auftraege.slice()) if (S.time > m.bis) { S.auftraege = S.auftraege.filter(x => x !== m); log(`Auftrag verfallen: ${m.text}.`, '#ff8f7a'); }
     if (pressed.kreis && mode !== 'sprung') { save(); opt.onKreis(); return; }
     if (mode !== 'flug') blitz = [];
@@ -690,26 +768,33 @@ function makeRaum(opt) {
   }
 
   // ---------- Zeichnen ----------
+  // Leuchtpunkt aus dem Vorrat (additiv gemischt wirkt er wie Licht)
+  const HEX = /^#[0-9a-f]{6}$/i;
+  function glow(c, x, y, r, col, a = 1) { if (a <= 0.01 || !HEX.test(col)) return; c.globalAlpha = Math.min(1, a); c.drawImage(Grafik.glow(col), x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; }
+  const hslHex = (h, s, l) => { const f = n => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
   function drawShip(c, x, y, a, sc = 1, alpha = 1) {
     c.save(); c.translate(x, y); c.scale(sc, sc); c.globalAlpha = alpha;
     const lw = w.stufe;
+    c.globalCompositeOperation = 'lighter'; glow(c, 0, 0, 30, '#9fb8ff', 0.35 * alpha); c.globalCompositeOperation = 'source-over';
+    c.fillStyle = 'rgba(8,6,22,0.75)'; c.beginPath(); c.arc(0, 0, 12, 0, 7); c.fill();
     c.rotate(t * 0.5);
     CAT_IDS.forEach((id, k) => {
-      const a0 = k * Math.PI / 3 + 0.06, lit = 0.25 + Math.min(1, lw[id] / 16) * 0.75;
-      c.strokeStyle = catColor[id]; c.globalAlpha = alpha * lit; c.lineWidth = 4; c.shadowColor = catColor[id]; c.shadowBlur = 8 * lit;
-      c.beginPath(); c.arc(0, 0, 14, a0, a0 + Math.PI / 3 - 0.12); c.stroke();
+      const a0 = k * Math.PI / 3 + 0.06, lit = 0.3 + Math.min(1, lw[id] / 16) * 0.7;
+      c.strokeStyle = catColor[id]; c.globalAlpha = alpha * lit; c.lineWidth = 4; c.lineCap = 'round'; c.shadowColor = catColor[id]; c.shadowBlur = 10 * lit;
+      c.beginPath(); c.arc(0, 0, 14, a0 + 0.06, a0 + Math.PI / 3 - 0.18); c.stroke();
     });
-    c.shadowBlur = 0; c.globalAlpha = alpha * 0.8; c.strokeStyle = '#ffffff'; c.lineWidth = 1;
+    c.shadowBlur = 0; c.globalAlpha = alpha * 0.85; c.strokeStyle = '#ffffff'; c.lineWidth = 1;
     for (let k = 0; k < 6; k++) { c.save(); c.rotate(k * Math.PI / 3); c.beginPath(); c.ellipse(5, 0, 5, 2, 0, 0, 7); c.stroke(); c.restore(); }
     c.rotate(-t * 0.5 + a);
-    c.globalAlpha = alpha; c.fillStyle = '#fff6e0'; c.shadowColor = '#ffd86b'; c.shadowBlur = 10; c.beginPath(); c.arc(0, 0, 3.5, 0, 7); c.fill();
-    c.beginPath(); c.moveTo(20, 0); c.lineTo(15, -3); c.lineTo(15, 3); c.closePath(); c.fill();
+    c.globalAlpha = alpha; c.globalCompositeOperation = 'lighter'; glow(c, 0, 0, 9, '#ffd86b', alpha); c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#fff6e0'; c.beginPath(); c.moveTo(21, 0); c.lineTo(15, -3.5); c.lineTo(16.5, 0); c.lineTo(15, 3.5); c.closePath(); c.fill();
     c.restore();
   }
   function drawNode(c, x, y, n) {
     c.save(); c.translate(x, y);
     const col = { bergbau: '#ffd23f', handel: '#2fd4a5', wache: '#ff6b9a', pionier: '#9b6bff' }[n.rolle];
-    c.rotate(t * 0.3); c.strokeStyle = col; c.shadowColor = col; c.shadowBlur = 12; c.lineWidth = 2;
+    c.globalCompositeOperation = 'lighter'; glow(c, 0, 0, 34 + Math.sin(t * 2 + n.nr) * 3, col, 0.45); c.globalCompositeOperation = 'source-over';
+    c.rotate(t * 0.3); c.strokeStyle = col; c.lineWidth = 2;
     for (let k = 0; k < 6; k++) { c.rotate(Math.PI / 3); c.beginPath(); c.ellipse(9, 0, 9, 4, 0, 0, 7); c.stroke(); }
     c.fillStyle = '#ffffff'; c.beginPath(); c.arc(0, 0, 3, 0, 7); c.fill();
     c.restore();
@@ -717,70 +802,166 @@ function makeRaum(opt) {
     label(c, SONDE_ROLLEN[n.rolle].name + ' · ' + '★'.repeat(klonStufe(n)), x, y + 44, 'rgba(255,255,255,0.6)', 'center', 9);
     if (n.wunsch) label(c, 'Wunsch: ' + n.wunsch.text.replace(n.name + ' ', ''), x, y - 26, '#ff9bd0', 'center', 9);
   }
+  // Ein feindliches Schiff (Pirat, Kapitän oder Ernter-Drohne)
+  function drawFeind(c, p, x, y) {
+    const sc = p.elite ? 1.7 : 1, haupt = p.ernter ? '#b6ff5a' : p.elite ? '#ffd86b' : '#ff4d4d';
+    c.globalCompositeOperation = 'lighter';
+    glow(c, x - Math.cos(p.a) * 12 * sc, y - Math.sin(p.a) * 12 * sc, (9 + Math.random() * 4) * sc, p.ernter ? '#8a3fff' : '#ff8a3a', 0.9);
+    glow(c, x, y, 22 * sc, haupt, 0.22);
+    c.globalCompositeOperation = 'source-over';
+    c.save(); c.translate(x, y); c.rotate(p.a); c.scale(sc, sc); c.lineJoin = 'round';
+    if (p.ernter) { // Drohne der Ernter: gebogene Klaue mit Auge
+      c.fillStyle = '#14061f'; c.strokeStyle = '#b6ff5a'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(15, 0); c.quadraticCurveTo(0, -16, -12, -9); c.lineTo(-4, 0); c.lineTo(-12, 9); c.quadraticCurveTo(0, 16, 15, 0); c.fill(); c.stroke();
+      c.fillStyle = '#c58bff'; c.beginPath(); c.arc(2, 0, 3 + Math.sin(t * 8 + p.x) * 0.6, 0, 7); c.fill();
+    } else { // Piratenjäger: Rumpf, Flügel, Kanzel
+      const g = c.createLinearGradient(0, -10, 0, 10); g.addColorStop(0, '#4a1418'); g.addColorStop(0.5, '#8a2a2a'); g.addColorStop(1, '#2a0a0e');
+      c.fillStyle = g; c.strokeStyle = haupt; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(16, 0); c.lineTo(2, -5); c.lineTo(-6, -13); c.lineTo(-11, -11); c.lineTo(-7, -3); c.lineTo(-11, 0); c.lineTo(-7, 3); c.lineTo(-11, 11); c.lineTo(-6, 13); c.lineTo(2, 5); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = p.elite ? '#fff3c0' : '#ffb0a0'; c.beginPath(); c.ellipse(5, 0, 4, 2, 0, 0, 7); c.fill();
+      if (p.elite) { c.strokeStyle = '#ffd86b'; c.lineWidth = 1; c.beginPath(); c.moveTo(-6, -13); c.lineTo(-2, -16); c.moveTo(-6, 13); c.lineTo(-2, 16); c.stroke(); }
+    }
+    c.restore();
+    if (p.hp < p.max || p.elite) { const bw = 26 * sc; c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x - bw / 2, y - 20 * sc, bw, 3); c.fillStyle = haupt; c.fillRect(x - bw / 2, y - 20 * sc, bw * clamp(p.hp / p.max, 0, 1), 3); }
+    if (p.elite) label(c, 'KAPITÄN', x, y - 24 * sc, '#ffd86b', 'center', 8);
+  }
+  function drawPlanet(c, p, k, x, y, lx, ly, besetzt) {
+    const r = p.size, atm = { Ozeanwelt: '#5ab0ff', Eiswelt: '#a8e8ff', Lavawelt: '#ff7a3a', Gesteinswelt: '#c8a880' }[p.kind] || hslHex(p.hue, 0.6, 0.65);
+    // Atmosphäre: Leuchten hinter dem Planeten, zur Sonne hin stärker
+    c.globalCompositeOperation = 'lighter';
+    glow(c, x + lx * r * 0.18, y + ly * r * 0.18, r * 1.55, atm, p.kind === 'Gesteinswelt' ? 0.3 : 0.6);
+    c.globalCompositeOperation = 'source-over';
+    const ring = (von, bis) => { if (!p.ring) return; c.save(); c.translate(x, y); c.rotate(-0.4); for (const [rr, al, lw] of [[1.55, 0.5, 3], [1.8, 0.75, 5], [2.05, 0.35, 3]]) { c.strokeStyle = `hsla(${p.hue + 20},45%,78%,${al})`; c.lineWidth = lw * r / 40; c.beginPath(); c.ellipse(0, 0, r * rr, r * rr * 0.3, 0, von, bis); c.stroke(); } c.restore(); };
+    ring(Math.PI, Math.PI * 2);
+    const tex = Grafik.planet(p, sys.seed + k * 977), ts = tex.width / tex.K;
+    c.save(); c.beginPath(); c.arc(x, y, r, 0, 7); c.clip();
+    c.translate(x, y); c.rotate((p.hue % 60 - 30) / 100); c.drawImage(tex, -ts / 2, -ts / 2, ts, ts); c.rotate(-(p.hue % 60 - 30) / 100);
+    if (besetzt && p.market) { c.fillStyle = 'rgba(70,20,110,0.55)'; c.fillRect(-r, -r, r * 2, r * 2); }
+    // Nachtseite
+    const sx = lx * r * 0.75, sy = ly * r * 0.75, sg = c.createRadialGradient(sx, sy, r * 0.4, sx, sy, r * 1.95);
+    sg.addColorStop(0, 'rgba(0,0,10,0)'); sg.addColorStop(0.45, 'rgba(0,0,10,0.45)'); sg.addColorStop(0.75, 'rgba(0,0,10,0.9)'); sg.addColorStop(1, 'rgba(0,0,10,0.96)');
+    c.fillStyle = sg; c.fillRect(-r, -r, r * 2, r * 2);
+    // Lichter der Städte auf der Nachtseite bewohnter Welten
+    if (p.market && !besetzt) {
+      if (!p._lichter) { const Rr = rng(p.hue * 31 + 7); p._lichter = Array.from({ length: 26 }, () => { const a = Rr() * 7, d = Math.sqrt(Rr()) * 0.9; return [Math.cos(a) * d, Math.sin(a) * d]; }); }
+      c.fillStyle = '#ffe2a0';
+      for (const [dx, dy] of p._lichter) if (dx * lx + dy * ly < -0.15) c.fillRect(dx * r - 0.6, dy * r - 0.6, 1.2, 1.2);
+    }
+    c.restore();
+    ring(0, Math.PI);
+    // Glanzlicht am sonnenzugewandten Rand
+    c.globalCompositeOperation = 'lighter'; c.strokeStyle = atm; c.globalAlpha = 0.5; c.lineWidth = 1.2;
+    const la = Math.atan2(ly, lx); c.beginPath(); c.arc(x, y, r, la - 1.1, la + 1.1); c.stroke(); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    if (p.market && !besetzt) { c.globalCompositeOperation = 'lighter'; for (let j = 0; j < 3; j++) { const b = t * 0.8 + j * 2.1; glow(c, x + Math.cos(b) * (r + 9), y + Math.sin(b) * (r + 9) * 0.55, 4, '#ffe9a8', 0.95); } c.globalCompositeOperation = 'source-over'; }
+  }
   function drawWelt(c) {
     const ox = W / 2 - cam.x + (Math.random() - 0.5) * shake * 6, oy = (H - U) / 2 - cam.y + (Math.random() - 0.5) * shake * 6;
-    const nebel = sys.special === 'nebel';
-    // Hintergrund
-    const bg = c.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, 480); bg.addColorStop(0, nebel ? '#1a1030' : '#0b0a1e'); bg.addColorStop(1, '#020208');
-    c.fillStyle = bg; c.fillRect(0, 0, W, H);
-    for (const nb of starsBg.nebel) {
-      const x = ((nb.x - cam.x * 0.1) % 1800 + 1800) % 1800 - 400, y = ((nb.y - cam.y * 0.1) % 1800 + 1800) % 1800 - 400;
-      const gr = c.createRadialGradient(x, y, 0, x, y, nb.r); gr.addColorStop(0, `hsla(${nb.h},80%,55%,${nebel ? 0.22 : 0.09})`); gr.addColorStop(1, 'hsla(0,0%,0%,0)');
-      c.fillStyle = gr; c.fillRect(x - nb.r, y - nb.r, nb.r * 2, nb.r * 2);
-    }
+    const nebel = sys.special === 'nebel', besetzt = ernterHat(S, S.sys), sh = S.ship;
+    const sicht = (x, y, r) => x > -r && y > -r && x < W + r && y < H + r;
+    // ---- Hintergrund: Nebel, Sterne, Staub ----
+    c.fillStyle = '#03030a'; c.fillRect(0, 0, W, H);
+    const h0 = sys.seed % 360, hues = besetzt ? [285, 110, 268] : [h0, (h0 + 70 + sys.seed % 80) % 360, (sys.seed * 7) % 360];
+    const tile = Grafik.nebel(sys.seed + (besetzt ? 1 : 0), hues, nebel ? 2.4 : besetzt ? 1.7 : 1), TS = 1024;
+    const nx = -((((cam.x * 0.07) % TS) + TS) % TS), ny = -((((cam.y * 0.07) % TS) + TS) % TS);
+    for (let x = nx; x < W; x += TS) for (let y = ny; y < H; y += TS) c.drawImage(tile, x, y, TS, TS);
+    c.globalCompositeOperation = 'lighter';
     for (const layer of starsBg) for (const s of layer) {
       const x = ((s.x - cam.x * s.par) % 1800 + 1800) % 1800 - 400, y = ((s.y - cam.y * s.par) % 1800 + 1800) % 1800 - 400;
-      if (x < 0 || y < 0 || x > W || y > H) continue;
-      c.fillStyle = s.c < 0.15 ? '#ffd8a8' : s.c < 0.3 ? '#a8c8ff' : '#ffffff'; c.globalAlpha = 0.4 + 0.5 * Math.sin(t * 2 + s.x); c.fillRect(x, y, s.s, s.s);
+      if (x < -8 || y < -8 || x > W + 8 || y > H + 8) continue;
+      const col = s.c < 0.15 ? '#ffd8a8' : s.c < 0.3 ? '#a8c8ff' : '#ffffff', tw = 0.55 + 0.45 * Math.sin(t * (1 + s.c * 2) + s.x);
+      if (s.s > 1.9) { const r = s.s * 3.2 * (0.8 + tw * 0.4); c.globalAlpha = tw; c.drawImage(Grafik.funkel(col), x - r, y - r, r * 2, r * 2); }
+      else { c.globalAlpha = tw; c.fillStyle = col; c.fillRect(x, y, s.s, s.s); }
     }
     c.globalAlpha = 1;
-    // Asteroidengürtel als Staubring
-    if (sys.belt) { c.strokeStyle = 'rgba(180,170,210,0.06)'; c.lineWidth = 130; c.beginPath(); c.arc(ox, oy, sys.belt.r, 0, 7); c.stroke(); }
-    // Umlaufbahnen
-    c.strokeStyle = 'rgba(255,255,255,0.05)'; c.lineWidth = 1; for (const p of sys.planets) { c.beginPath(); c.arc(ox, oy, p.r, 0, 7); c.stroke(); }
-    // Stern oder schwarzes Loch
+    // Staubkörner ganz vorn: Sie ziehen Streifen, je schneller die Sonde fliegt
+    const sp = Math.hypot(sh.vx, sh.vy);
+    if (sp > 40) {
+      c.strokeStyle = `rgba(200,210,255,${clamp(sp / 900, 0.05, 0.4)})`; c.lineWidth = 1; c.beginPath();
+      for (const s of starsBg[2]) { const x = ((s.x * 1.7 - cam.x * 1.5) % 1500 + 1500) % 1500 - 300, y = ((s.y * 1.7 - cam.y * 1.5) % 1500 + 1500) % 1500 - 300; if (x < 0 || y < 0 || x > W || y > H) continue; c.moveTo(x, y); c.lineTo(x - sh.vx * 0.035, y - sh.vy * 0.035); }
+      c.stroke();
+    }
+    c.globalCompositeOperation = 'source-over';
+    // ---- Gürtel und Umlaufbahnen ----
+    if (sys.belt) { c.strokeStyle = 'rgba(190,180,220,0.035)'; for (const [d, wd] of [[0, 150], [-20, 60], [35, 40]]) { c.lineWidth = wd; c.beginPath(); c.arc(ox, oy, sys.belt.r + d, 0, 7); c.stroke(); } }
+    c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1; c.setLineDash([3, 9]); for (const p of sys.planets) { c.beginPath(); c.arc(ox, oy, p.r, 0, 7); c.stroke(); } c.setLineDash([]);
+    // ---- Stern oder schwarzes Loch ----
     if (sys.special === 'loch') {
-      c.save(); c.translate(ox, oy);
-      const gl = c.createRadialGradient(0, 0, 20, 0, 0, 220); gl.addColorStop(0, 'rgba(255,150,60,0.35)'); gl.addColorStop(1, 'rgba(255,100,40,0)'); c.fillStyle = gl; c.fillRect(-220, -220, 440, 440);
-      c.rotate(t * 0.2); for (let k = 0; k < 3; k++) { c.strokeStyle = `rgba(255,${160 + k * 30},90,${0.6 - k * 0.15})`; c.lineWidth = 6 - k * 1.5; c.beginPath(); c.ellipse(0, 0, 90 + k * 22, 28 + k * 8, 0, 0, 7); c.stroke(); }
-      c.fillStyle = '#000'; c.beginPath(); c.arc(0, 0, sys.sr, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,220,180,0.7)'; c.lineWidth = 1.5; c.stroke(); c.restore();
-    } else {
-      const sr = sys.sr * (1 + Math.sin(t * 3) * 0.015);
-      const gl = c.createRadialGradient(ox, oy, sr * 0.6, ox, oy, sr * 3.2); gl.addColorStop(0, sys.farbe); gl.addColorStop(0.3, sys.farbe + '55'); gl.addColorStop(1, sys.farbe + '00');
-      c.fillStyle = gl; c.beginPath(); c.arc(ox, oy, sr * 3.2, 0, 7); c.fill();
-      c.fillStyle = '#fffaf0'; c.beginPath(); c.arc(ox, oy, sr * 0.8, 0, 7); c.fill();
+      if (sicht(ox, oy, 260)) {
+        c.save(); c.translate(ox, oy);
+        c.globalCompositeOperation = 'lighter'; glow(c, 0, 0, 250, '#ff7a2a', 0.5); glow(c, 0, 0, 130, '#ffd0a0', 0.4);
+        c.rotate(t * 0.2);
+        for (let k = 0; k < 5; k++) { c.strokeStyle = `rgba(255,${150 + k * 22},${70 + k * 20},${0.55 - k * 0.09})`; c.lineWidth = 7 - k * 1.2; c.beginPath(); c.ellipse(0, 0, 84 + k * 20, 26 + k * 7, 0, 0, 7); c.stroke(); }
+        c.globalCompositeOperation = 'source-over';
+        c.fillStyle = '#000'; c.beginPath(); c.arc(0, 0, sys.sr, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,230,200,0.9)'; c.lineWidth = 1.5; c.stroke();
+        c.rotate(-t * 0.2); c.globalCompositeOperation = 'lighter'; c.strokeStyle = 'rgba(255,200,150,0.5)'; c.lineWidth = 3; c.beginPath(); c.ellipse(0, 0, 96, 30, t * 0.2, Math.PI * 0.05, Math.PI * 0.95); c.stroke(); c.globalCompositeOperation = 'source-over';
+        c.restore();
+      }
+    } else if (sicht(ox, oy, sys.sr * 4.5)) {
+      const kor = Grafik.korona(sys.farbe, sys.sr, sys.seed), ks = kor.width / kor.K, puls = 1 + Math.sin(t * 1.7) * 0.03;
+      c.globalCompositeOperation = 'lighter';
+      for (const [rot, al] of [[t * 0.02, 0.9], [-t * 0.014 + 1, 0.55]]) { c.save(); c.translate(ox, oy); c.rotate(rot); c.scale(puls, puls); c.globalAlpha = al; c.drawImage(kor, -ks / 2, -ks / 2, ks, ks); c.restore(); }
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+      const sr = sys.sr * 0.86 * puls, kg = c.createRadialGradient(ox - sr * 0.25, oy - sr * 0.25, sr * 0.05, ox, oy, sr);
+      kg.addColorStop(0, '#ffffff'); kg.addColorStop(0.55, '#fff6e6'); kg.addColorStop(0.9, sys.farbe); kg.addColorStop(1, sys.farbe + '00');
+      c.fillStyle = kg; c.beginPath(); c.arc(ox, oy, sr, 0, 7); c.fill();
     }
-    if (flare && flare.r > 0) { c.strokeStyle = `rgba(255,230,160,${clamp(1 - flare.r / 1900, 0, 1) * 0.8})`; c.lineWidth = 14; c.beginPath(); c.arc(ox, oy, flare.r, 0, 7); c.stroke(); }
-    // Planeten
-    for (const p of sys.planets) {
+    if (flare && flare.r > 0) { const fa = clamp(1 - flare.r / 1900, 0, 1); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(255,220,150,${fa * 0.35})`; c.lineWidth = 46; c.beginPath(); c.arc(ox, oy, flare.r - 14, 0, 7); c.stroke(); c.strokeStyle = `rgba(255,245,210,${fa * 0.9})`; c.lineWidth = 6; c.beginPath(); c.arc(ox, oy, flare.r, 0, 7); c.stroke(); c.globalCompositeOperation = 'source-over'; }
+    else if (flare && flare.t < 4) { c.globalCompositeOperation = 'lighter'; glow(c, ox, oy, sys.sr * (2 + (4 - flare.t)), '#fff0c0', 0.25 + Math.sin(t * 14) * 0.15); c.globalCompositeOperation = 'source-over'; }
+    // ---- Planeten ----
+    sys.planets.forEach((p, k) => {
       const q = planetPos(p), x = q.x + ox, y = q.y + oy;
-      if (x < -120 || y < -120 || x > W + 120 || y > H + 120) continue;
-      const col = { Gesteinswelt: [30, 45], Eiswelt: [195, 70], Gasriese: [p.hue, 55], Ozeanwelt: [210, 75], Lavawelt: [12, 85] }[p.kind];
-      const gr = c.createRadialGradient(x - p.size * 0.4, y - p.size * 0.4, 1, x, y, p.size); gr.addColorStop(0, `hsl(${col[0]},${col[1]}%,68%)`); gr.addColorStop(1, `hsl(${col[0]},${col[1]}%,18%)`);
-      if (p.ring) { c.strokeStyle = `hsla(${col[0]},60%,75%,0.5)`; c.lineWidth = 4; c.beginPath(); c.ellipse(x, y, p.size * 1.8, p.size * 0.5, -0.4, 0, 7); c.stroke(); }
-      c.fillStyle = gr; c.beginPath(); c.arc(x, y, p.size, 0, 7); c.fill();
-      if (p.kind === 'Gasriese') { c.strokeStyle = `hsla(${col[0]},50%,80%,0.25)`; c.lineWidth = 3; for (let k = -2; k <= 2; k++) { c.beginPath(); c.ellipse(x, y + k * p.size * 0.3, p.size * Math.sqrt(1 - Math.pow(k * 0.3, 2)), 2, 0, 0, 7); c.stroke(); } }
-      if (p.market) for (let k = 0; k < 3; k++) { const b = t * 0.8 + k * 2.1; c.fillStyle = '#ffe9a8'; c.fillRect(x + Math.cos(b) * (p.size + 9) - 1.5, y + Math.sin(b) * (p.size + 9) - 1.5, 3, 3); }
-      const near = Math.hypot(q.x - S.ship.x, q.y - S.ship.y) < p.size + 260;
-      if (near) label(c, p.name + (p.market ? ' · ' + p.market : ''), x, y - p.size - 10, p.market ? '#ffe9a8' : 'rgba(255,255,255,0.65)', 'center', 10);
-    }
-    // Wracks
+      if (!sicht(x, y, p.size * 2.4)) return;
+      const d = Math.hypot(q.x, q.y) || 1;
+      drawPlanet(c, p, k, x, y, -q.x / d, -q.y / d, besetzt);
+      if (Math.hypot(q.x - sh.x, q.y - sh.y) < p.size + 260) label(c, p.name + (p.market ? ' · ' + (besetzt ? 'abgeerntet' : p.market) : ''), x, y - p.size - 12, p.market && !besetzt ? '#ffe9a8' : 'rgba(255,255,255,0.65)', 'center', 10);
+    });
+    // ---- Wracks ----
     for (const wr of wracks) {
-      const x = wr.x + ox, y = wr.y + oy; c.save(); c.translate(x, y); c.rotate(wr.a + t * 0.1); c.strokeStyle = '#c8b890'; c.lineWidth = 2; c.beginPath(); c.moveTo(-14, -6); c.lineTo(10, -8); c.lineTo(16, 2); c.lineTo(-4, 9); c.lineTo(-12, 4); c.closePath(); c.stroke();
-      if (wr.tuer) { c.rotate(-wr.a - t * 0.1); c.fillStyle = `rgba(197,139,255,${0.6 + Math.sin(t * 4) * 0.3})`; c.shadowColor = '#c58bff'; c.shadowBlur = 12; c.fillRect(-4, -7, 8, 12); }
-      c.restore(); label(c, wr.tuer ? 'Wrack mit Tür' : 'Wrack', x, y - 16, wr.tuer ? '#c58bff' : '#c8b890', 'center', 9);
-    }
-    // Asteroiden
-    for (const a of ast) {
-      const x = a.x + ox, y = a.y + oy; if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
-      c.save(); c.translate(x, y); c.rotate(a.rot); c.fillStyle = a.kris ? '#3a4a66' : '#4a4456'; c.strokeStyle = a.kris ? '#8fe8ff' : '#9a92ae'; c.lineWidth = 1.5;
-      c.beginPath(); a.form.forEach((f, k) => { const b = k / a.form.length * Math.PI * 2; c[k ? 'lineTo' : 'moveTo'](Math.cos(b) * a.r * f, Math.sin(b) * a.r * f); }); c.closePath(); c.fill(); c.stroke();
-      if (a.kris) { c.fillStyle = '#8fe8ff'; c.fillRect(-2, -2, 4, 4); c.fillRect(a.r * 0.3, -a.r * 0.2, 3, 3); }
+      const x = wr.x + ox, y = wr.y + oy; if (!sicht(x, y, 60)) continue;
+      c.save(); c.translate(x, y); c.rotate(wr.a + t * 0.1);
+      const g = c.createLinearGradient(-16, -8, 16, 9); g.addColorStop(0, '#6a5f52'); g.addColorStop(1, '#2a241e'); c.fillStyle = g; c.strokeStyle = '#c8b890'; c.lineWidth = 1.5; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(-15, -6); c.lineTo(-2, -9); c.lineTo(11, -7); c.lineTo(17, 2); c.lineTo(6, 5); c.lineTo(-3, 10); c.lineTo(-13, 5); c.closePath(); c.fill(); c.stroke();
+      c.strokeStyle = 'rgba(0,0,0,0.5)'; c.beginPath(); c.moveTo(-2, -9); c.lineTo(1, 2); c.lineTo(-3, 10); c.moveTo(1, 2); c.lineTo(11, -7); c.stroke();
       c.restore();
+      c.globalCompositeOperation = 'lighter';
+      if (wr.tuer) glow(c, x, y, 18 + Math.sin(t * 4) * 4, '#c58bff', 0.9); else if (Math.sin(t * 3 + wr.a) > 0.6) glow(c, x + 6, y - 4, 7, '#ff5a4a', 0.9);
+      c.globalCompositeOperation = 'source-over';
+      if (wr.tuer) { c.fillStyle = '#f0dcff'; c.fillRect(x - 3, y - 6, 6, 10); }
+      label(c, wr.tuer ? 'Wrack mit Tür' : 'Wrack', x, y - 18, wr.tuer ? '#c58bff' : '#c8b890', 'center', 9);
     }
-    // Minen
-    for (const m of mines) { const x = m.x + ox, y = m.y + oy; c.fillStyle = Math.sin(m.ph * 6) > 0 ? '#ff4d4d' : '#7a2020'; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); c.strokeStyle = '#ff8a6a'; for (let k = 0; k < 6; k++) { const b = k * Math.PI / 3 + m.ph; c.beginPath(); c.moveTo(x + Math.cos(b) * 6, y + Math.sin(b) * 6); c.lineTo(x + Math.cos(b) * 10, y + Math.sin(b) * 10); c.stroke(); } }
-    // Klon im System
+    // ---- Asteroiden: von der Sonne beleuchtet ----
+    for (const a of ast) {
+      const x = a.x + ox, y = a.y + oy; if (!sicht(x, y, 50)) continue;
+      const la = Math.atan2(-a.y, -a.x) - a.rot, lx = Math.cos(la), ly = Math.sin(la);
+      c.save(); c.translate(x, y); c.rotate(a.rot);
+      const g = c.createLinearGradient(lx * a.r, ly * a.r, -lx * a.r, -ly * a.r);
+      if (a.kris) { g.addColorStop(0, '#9fc4d8'); g.addColorStop(0.5, '#4a6480'); g.addColorStop(1, '#141c2c'); } else { g.addColorStop(0, '#b0a698'); g.addColorStop(0.5, '#62586a'); g.addColorStop(1, '#17141f'); }
+      c.fillStyle = g; c.beginPath(); a.form.forEach((f, k) => { const b = k / a.form.length * Math.PI * 2; c[k ? 'lineTo' : 'moveTo'](Math.cos(b) * a.r * f, Math.sin(b) * a.r * f); }); c.closePath(); c.fill();
+      c.strokeStyle = a.kris ? 'rgba(160,235,255,0.55)' : 'rgba(210,200,225,0.3)'; c.lineWidth = 1; c.stroke();
+      // Krater (aus der Form abgeleitet, damit sie fest bleiben)
+      for (let k = 0; k < 3; k++) { const b = a.form[k] * 19 + k * 2.1, d = a.r * (0.15 + a.form[k + 3] * 0.3), cr = a.r * (0.1 + (a.form[k + 5] - 0.7) * 0.35); c.fillStyle = 'rgba(0,0,0,0.28)'; c.beginPath(); c.arc(Math.cos(b) * d, Math.sin(b) * d, cr, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,0.14)'; c.beginPath(); c.arc(Math.cos(b) * d - lx * cr * 0.25, Math.sin(b) * d - ly * cr * 0.25, cr, la + 2.2, la + 4.1); c.stroke(); }
+      if (a.kris) { c.fillStyle = '#c8f6ff'; for (let k = 0; k < 3; k++) { const b = a.form[k + 2] * 23 + k * 2, d = a.r * 0.45; c.save(); c.translate(Math.cos(b) * d, Math.sin(b) * d); c.rotate(b); c.beginPath(); c.moveTo(0, -a.r * 0.26); c.lineTo(a.r * 0.1, 0); c.lineTo(0, a.r * 0.12); c.lineTo(-a.r * 0.1, 0); c.closePath(); c.fill(); c.restore(); } }
+      c.restore();
+      if (a.kris) { c.globalCompositeOperation = 'lighter'; glow(c, x, y, a.r * 1.3, '#6fdcff', 0.28 + Math.sin(t * 3 + a.x) * 0.08); c.globalCompositeOperation = 'source-over'; }
+    }
+    // ---- Komet ----
+    if (komet) {
+      const x = komet.x + ox, y = komet.y + oy, kv = Math.hypot(komet.vx, komet.vy) || 1, tx = -komet.vx / kv, ty = -komet.vy / kv;
+      c.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 14; k++) glow(c, x + tx * k * 16 + Math.sin(t * 9 + k) * k * 0.6, y + ty * k * 16 + Math.cos(t * 7 + k) * k * 0.6, 26 - k * 1.3, k < 4 ? '#c8f6ff' : '#5ab0ff', 0.55 - k * 0.035);
+      glow(c, x, y, 34, '#ffffff', 0.9); c.globalCompositeOperation = 'source-over';
+      c.fillStyle = '#e8fbff'; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
+      c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x - 20, y - 30, 40, 3); c.fillStyle = '#8fe8ff'; c.fillRect(x - 20, y - 30, 40 * clamp(komet.hp / komet.max, 0, 1), 3);
+      label(c, 'Komet', x, y - 34, '#c8f6ff', 'center', 9);
+    }
+    // ---- Minen ----
+    for (const m of mines) {
+      const x = m.x + ox, y = m.y + oy; if (!sicht(x, y, 30)) continue; const an = Math.sin(m.ph * 6) > 0;
+      c.globalCompositeOperation = 'lighter'; glow(c, x, y, an ? 16 : 9, '#ff4d4d', an ? 0.8 : 0.35); c.globalCompositeOperation = 'source-over';
+      c.strokeStyle = '#a05a50'; c.lineWidth = 1.5; for (let k = 0; k < 6; k++) { const b = k * Math.PI / 3 + m.ph * 0.5; c.beginPath(); c.moveTo(x + Math.cos(b) * 5, y + Math.sin(b) * 5); c.lineTo(x + Math.cos(b) * 10, y + Math.sin(b) * 10); c.stroke(); }
+      c.fillStyle = '#3a1a1a'; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); c.fillStyle = an ? '#ff8a7a' : '#7a2020'; c.beginPath(); c.arc(x, y, 2.5, 0, 7); c.fill();
+    }
+    // ---- Bauwerke: Ruinen, letzte Tür, Klon, Turm, Mutterschiff, Station ----
     // Ruinentor der Erbauer: Steinkreis mit leuchtender Tür
     if (ruine) {
       const x = ruine.x + ox, y = ruine.y + oy; c.save(); c.translate(x, y);
@@ -828,65 +1009,83 @@ function makeRaum(opt) {
       c.beginPath(); for (let k = 0; k < 8; k++) { const b = k * Math.PI / 4, r = k % 2 ? 26 : 44; c.lineTo(Math.cos(b) * r, Math.sin(b) * r); } c.closePath(); c.fill(); c.stroke(); c.restore();
       c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x - 40, y - 62, 80, 5); c.fillStyle = '#ff4d6d'; c.fillRect(x - 40, y - 62, 80 * station.hp / station.max, 5);
     }
-    // Fundstücke
-    for (const p of pick) { const x = p.x + ox, y = p.y + oy, col = { metall: '#c8c8e0', kristall: '#8fe8ff', credits: '#ffd86b', nahrung: '#9dff8a', technik: '#ff9a4a', medizin: '#ff8fb0', luxus: '#d49bff' }[p.ware]; c.save(); c.shadowColor = col; c.shadowBlur = 10; c.fillStyle = col; c.translate(x, y); c.rotate(t * 2); c.fillRect(-3.5, -3.5, 7, 7); c.restore(); }
-    // Piraten
-    for (const p of pir) {
-      const x = p.x + ox, y = p.y + oy; c.save(); c.translate(x, y); c.rotate(p.a);
-      if (p.ernter) { // Drohne der Ernter: gebogene Klaue
-        c.fillStyle = '#14061f'; c.strokeStyle = '#b6ff5a'; c.lineWidth = 2; c.shadowColor = '#8a3fff'; c.shadowBlur = 10;
-        c.beginPath(); c.moveTo(15, 0); c.quadraticCurveTo(0, -16, -12, -9); c.lineTo(-4, 0); c.lineTo(-12, 9); c.quadraticCurveTo(0, 16, 15, 0); c.fill(); c.stroke();
-        c.fillStyle = '#c58bff'; c.beginPath(); c.arc(2, 0, 3, 0, 7); c.fill(); c.restore();
-        if (p.hp < p.max) { c.fillStyle = '#b6ff5a'; c.fillRect(x - 12, y - 18, 24 * p.hp / p.max, 2); }
-        continue;
-      }
-      c.fillStyle = '#1a0608'; c.strokeStyle = '#ff4d4d'; c.lineWidth = 2; c.shadowColor = '#ff4d4d'; c.shadowBlur = 8;
-      c.beginPath(); c.moveTo(14, 0); c.lineTo(-10, -10); c.lineTo(-5, 0); c.lineTo(-10, 10); c.closePath(); c.fill(); c.stroke();
-      c.fillStyle = '#ffb070'; c.fillRect(-12, -2, 3 + Math.random() * 3, 4); c.restore();
-      if (p.hp < p.max) { c.fillStyle = '#ff4d4d'; c.fillRect(x - 12, y - 18, 24 * p.hp / p.max, 2); }
+    // ---- Fundstücke ----
+    const WCOL = { metall: '#c8c8e0', kristall: '#8fe8ff', credits: '#ffd86b', nahrung: '#9dff8a', technik: '#ff9a4a', medizin: '#ff8fb0', luxus: '#d49bff' };
+    for (const p of pick) {
+      const x = p.x + ox, y = p.y + oy; if (!sicht(x, y, 20)) continue; const col = WCOL[p.ware];
+      c.globalCompositeOperation = 'lighter'; glow(c, x, y, 11 + Math.sin(t * 5 + p.x) * 2, col, 0.75); c.globalCompositeOperation = 'source-over';
+      c.save(); c.translate(x, y); c.rotate(t * 2 + p.x); c.fillStyle = col;
+      if (p.ware === 'credits') { c.beginPath(); c.arc(0, 0, 3.2, 0, 7); c.fill(); c.fillStyle = '#7a5a10'; c.fillRect(-0.6, -1.8, 1.2, 3.6); }
+      else { c.beginPath(); c.moveTo(0, -4.5); c.lineTo(3.5, 0); c.lineTo(0, 4.5); c.lineTo(-3.5, 0); c.closePath(); c.fill(); c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillRect(-1, -2, 1.4, 1.4); }
+      c.restore();
     }
-    // Geschosse und Partikel
+    // ---- Feinde ----
+    for (const p of pir) { const x = p.x + ox, y = p.y + oy; if (sicht(x, y, 50)) drawFeind(c, p, x, y); }
+    // ---- Geschosse ----
     for (const b of bul) {
-      const x = b.x + ox, y = b.y + oy;
-      if (!b.mine) { if (b.ernter) { c.save(); c.fillStyle = '#c58bff'; c.shadowColor = '#b6ff5a'; c.shadowBlur = 8; c.beginPath(); c.arc(x, y, 3.5, 0, 7); c.fill(); c.restore(); } else { c.fillStyle = '#ff6b4d'; c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill(); } continue; }
+      const x = b.x + ox, y = b.y + oy; if (!sicht(x, y, 40)) continue;
+      if (!b.mine) { const col = b.ernter ? '#c58bff' : '#ff6b4d'; c.globalCompositeOperation = 'lighter'; glow(c, x, y, b.ernter ? 11 : 9, col, 1); c.globalCompositeOperation = 'source-over'; c.fillStyle = '#fff0e8'; c.beginPath(); c.arc(x, y, 1.6, 0, 7); c.fill(); continue; }
       if (b.blase) { // schillernde Seifenblase
         const r = b.r + Math.sin(t * 12 + b.x) * 1.2, h = (t * 120 + b.x) % 360;
         const g = c.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.7)'); g.addColorStop(0.6, `hsla(${h},90%,70%,0.25)`); g.addColorStop(1, `hsla(${h + 120},90%,70%,0.7)`);
-        c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); continue;
+        c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 0.8; c.stroke(); continue;
       }
-      const sp = Math.hypot(b.vx, b.vy) || 1, l = b.homing ? 3 : 7;
-      c.save(); c.strokeStyle = b.col; c.shadowColor = b.col; c.shadowBlur = 8; c.lineWidth = b.homing ? 4 : 2.5; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(x - b.vx / sp * l, y - b.vy / sp * l); c.lineTo(x, y); c.stroke(); c.restore();
+      const bv = Math.hypot(b.vx, b.vy) || 1, l = b.homing ? 5 : 11;
+      c.globalCompositeOperation = 'lighter'; glow(c, x, y, b.homing ? 10 : 8, b.col, 0.9);
+      c.strokeStyle = b.col; c.lineWidth = b.homing ? 3.5 : 2.2; c.lineCap = 'round'; c.beginPath(); c.moveTo(x - b.vx / bv * l, y - b.vy / bv * l); c.lineTo(x, y); c.stroke();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.beginPath(); c.moveTo(x - b.vx / bv * l * 0.5, y - b.vy / bv * l * 0.5); c.lineTo(x, y); c.stroke();
+      c.globalCompositeOperation = 'source-over';
     }
-    for (const [a, b] of blitz) { // Kettenblitz: gezackte Linien
-      c.save(); c.strokeStyle = '#d8ccff'; c.shadowColor = '#b8a4ff'; c.shadowBlur = 12; c.lineWidth = 2;
-      c.beginPath(); c.moveTo(a.x + ox, a.y + oy);
-      for (let k = 1; k < 6; k++) { const f = k / 6; c.lineTo(a.x + (b.x - a.x) * f + ox + (Math.random() - 0.5) * 14, a.y + (b.y - a.y) * f + oy + (Math.random() - 0.5) * 14); }
-      c.lineTo(b.x + ox, b.y + oy); c.stroke(); c.restore();
+    for (const [a, b] of blitz) { // Kettenblitz: gezackte Linien, doppelt gezogen
+      c.globalCompositeOperation = 'lighter'; const pts = [[a.x + ox, a.y + oy]];
+      for (let k = 1; k < 7; k++) { const f = k / 7; pts.push([a.x + (b.x - a.x) * f + ox + (Math.random() - 0.5) * 16, a.y + (b.y - a.y) * f + oy + (Math.random() - 0.5) * 16]); } pts.push([b.x + ox, b.y + oy]);
+      for (const [lw, col] of [[6, 'rgba(150,120,255,0.35)'], [2, '#e8e0ff']]) { c.strokeStyle = col; c.lineWidth = lw; c.lineJoin = 'round'; c.beginPath(); pts.forEach(([px, py], k) => c[k ? 'lineTo' : 'moveTo'](px, py)); c.stroke(); }
+      glow(c, b.x + ox, b.y + oy, 16, '#b8a4ff', 0.9); c.globalCompositeOperation = 'source-over';
     }
+    // ---- Funken, Druckwellen, Blitze ----
+    c.globalCompositeOperation = 'lighter';
     for (const p of parts) {
-      if (p.beam) { c.strokeStyle = p.col; c.globalAlpha = p.life * 4; c.lineWidth = 2; c.beginPath(); c.moveTo(p.beam[0] + ox, p.beam[1] + oy); c.lineTo(p.x + ox, p.y + oy); c.stroke(); c.globalAlpha = 1; continue; }
-      if (p.ring) { c.strokeStyle = p.col; c.globalAlpha = p.life * 2.5; c.lineWidth = 2; c.beginPath(); c.arc(p.x + ox, p.y + oy, p.ring * (1.2 - p.life * 1.5), 0, 7); c.stroke(); c.globalAlpha = 1; continue; }
-      c.globalAlpha = clamp(p.life * 2, 0, 1); c.fillStyle = p.col; c.fillRect(p.x + ox - 1.5, p.y + oy - 1.5, 3, 3);
+      const x = p.x + ox, y = p.y + oy;
+      if (p.beam) { c.strokeStyle = p.col; c.globalAlpha = clamp(p.life * 4, 0, 1); c.lineWidth = 2; c.beginPath(); c.moveTo(p.beam[0] + ox, p.beam[1] + oy); c.lineTo(x, y); c.stroke(); c.globalAlpha = 1; continue; }
+      if (p.ring) { const k = 1 - p.life / (p.max || 0.4); c.strokeStyle = p.col; c.globalAlpha = clamp(1 - k, 0, 1); c.lineWidth = 3 * (1 - k) + 0.5; c.beginPath(); c.arc(x, y, p.ring * (0.15 + k * 0.95), 0, 7); c.stroke(); c.globalAlpha = 1; continue; }
+      if (p.blitz) { glow(c, x, y, p.blitz * (0.6 + (1 - p.life / p.max) * 0.6), p.col, clamp(p.life / p.max, 0, 1)); continue; }
+      if (!sicht(x, y, 20)) continue;
+      const r = (p.gr || 5) * (0.5 + Math.min(1, p.life * 1.6)); glow(c, x, y, r, p.col, clamp(p.life * 2.2, 0, 1));
     }
-    c.globalAlpha = 1;
-    // Die Sonde
+    c.globalCompositeOperation = 'source-over';
+    // ---- Die Sonde ----
     if (mode !== 'tot') {
-      const sh = S.ship;
-      if (flamme && mode === 'flug') { c.fillStyle = 'rgba(255,170,90,0.5)'; c.beginPath(); c.arc(sh.x + ox - Math.cos(sh.a) * 18, sh.y + oy - Math.sin(sh.a) * 18, 5 + Math.random() * 3, 0, 7); c.fill(); }
-      drawShip(c, sh.x + ox, sh.y + oy, sh.a, 1.25);
-      if (noDmg < 0.4 && shield > 0) { c.strokeStyle = `rgba(120,200,255,${0.8 - noDmg * 2})`; c.lineWidth = 2; c.beginPath(); c.arc(sh.x + ox, sh.y + oy, 22, 0, 7); c.stroke(); }
-      if (build) { c.strokeStyle = '#7dffb0'; c.lineWidth = 3; c.beginPath(); c.arc(sh.x + ox, sh.y + oy, 30, -Math.PI / 2, -Math.PI / 2 + build.t / build.T * Math.PI * 2); c.stroke(); }
+      const x = sh.x + ox, y = sh.y + oy;
+      if (flamme && mode === 'flug') { c.globalCompositeOperation = 'lighter'; const fx = x - Math.cos(sh.a) * 19, fy = y - Math.sin(sh.a) * 19; glow(c, fx, fy, 15 + Math.random() * 5, '#ff9a4a', 0.95); glow(c, fx - Math.cos(sh.a) * 7, fy - Math.sin(sh.a) * 7, 9, '#fff0c0', 0.9); c.globalCompositeOperation = 'source-over'; }
+      if (immun > 0) { for (let k = 1; k <= 3; k++) drawShip(c, x - sh.vx * 0.022 * k, y - sh.vy * 0.022 * k, sh.a, 1.25, 0.28 - k * 0.07); }
+      drawShip(c, x, y, sh.a, 1.25);
+      // Schild: leuchtet kurz auf, wenn er getroffen wird
+      if (noDmg < 0.5 && shield > 0) { const al = 1 - noDmg * 2; c.globalCompositeOperation = 'lighter'; glow(c, x, y, 40, '#5ab0ff', al * 0.5); c.strokeStyle = `rgba(150,215,255,${al})`; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 24, 0, 7); c.stroke(); c.strokeStyle = `rgba(150,215,255,${al * 0.5})`; c.lineWidth = 1; for (let k = 0; k < 6; k++) { const b = k * Math.PI / 3 + t; c.beginPath(); c.arc(x, y, 24, b, b + 0.5); c.stroke(); } c.globalCompositeOperation = 'source-over'; }
+      if (build) { c.strokeStyle = 'rgba(125,255,176,0.25)'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 31, 0, 7); c.stroke(); c.strokeStyle = '#7dffb0'; c.beginPath(); c.arc(x, y, 31, -Math.PI / 2, -Math.PI / 2 + build.t / build.T * Math.PI * 2); c.stroke(); }
+      if (dashCd > 0 && mode === 'flug') { c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 27, -Math.PI / 2, -Math.PI / 2 + (1 - dashCd / dashMax) * Math.PI * 2); c.stroke(); }
     }
-    if (nebel) { c.fillStyle = 'rgba(80,40,120,0.12)'; c.fillRect(0, 0, W, H); }
-    if (ernterHat(S, S.sys)) { c.fillStyle = `rgba(110,30,150,${0.1 + Math.sin(t * 0.8) * 0.03})`; c.fillRect(0, 0, W, H); }
+    // ---- Schwebende Texte ----
+    for (const f of floats) { c.globalAlpha = clamp(f.life * 1.6, 0, 1); label(c, f.text, f.x + ox, f.y + oy, f.col, 'center', f.size || 10); } c.globalAlpha = 1;
+    // ---- Stimmung: Nebel, Ernter, Bildrand, Warnung bei schwacher Hülle ----
+    if (nebel) { c.fillStyle = 'rgba(90,50,130,0.10)'; c.fillRect(0, 0, W, H); }
+    if (besetzt) { c.fillStyle = `rgba(110,30,150,${0.08 + Math.sin(t * 0.8) * 0.03})`; c.fillRect(0, 0, W, H); }
+    c.drawImage(Grafik.vignette(W, H), 0, 0, W, H);
+    if (blitzBild > 0) { c.fillStyle = `rgba(255,250,235,${Math.min(0.8, blitzBild)})`; c.fillRect(0, 0, W, H); }
+    if (S.ship.hull < 30 && mode === 'flug') { const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) * 0.55); g.addColorStop(0, 'rgba(255,40,60,0)'); g.addColorStop(1, `rgba(255,40,60,${0.22 + Math.sin(t * 6) * 0.12})`); c.fillStyle = g; c.fillRect(0, 0, W, H); }
   }
+  // Anzeige-Balken mit weichem Verlauf
   function bar(c, x, y, wd, v, max, col, name) {
-    c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(x, y, wd, 5); c.fillStyle = col; c.fillRect(x, y, wd * clamp(v / max, 0, 1), 5);
-    label(c, `${name} ${Math.ceil(v)}/${max}`, x, y - 3, 'rgba(255,255,255,0.75)', 'left', 9);
+    const k = clamp(v / max, 0, 1);
+    c.fillStyle = 'rgba(255,255,255,0.10)'; c.beginPath(); c.roundRect(x, y, wd, 6, 3); c.fill();
+    if (k > 0.01) { const g = c.createLinearGradient(x, 0, x + wd, 0); g.addColorStop(0, col + 'aa'); g.addColorStop(1, col); c.fillStyle = g; c.beginPath(); c.roundRect(x, y, Math.max(6, wd * k), 6, 3); c.fill(); c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(x + 2, y + 1, Math.max(2, wd * k - 4), 1.2); }
+    label(c, name, x, y - 3, 'rgba(255,255,255,0.6)', 'left', 8); label(c, `${Math.ceil(v)}/${max}`, x + wd, y - 3, 'rgba(255,255,255,0.85)', 'right', 8);
   }
   function drawHud(c) {
-    bar(c, TL + 14, TT + 20, 110, S.ship.hull, 100, '#ff8fb0', 'Hülle'); bar(c, TL + 14, TT + 40, 110, shield, w.schild, '#7ab8ff', 'Schild'); bar(c, TL + 14, TT + 60, 110, S.fuel, w.tank, '#ffd23f', 'Treibstoff');
+    // Tafel oben links: Hülle, Schild, Treibstoff, Waffe, Impuls
+    c.fillStyle = 'rgba(6,8,22,0.5)'; c.beginPath(); c.roundRect(TL + 6, TT + 4, 128, 98, 8); c.fill(); c.strokeStyle = 'rgba(160,180,255,0.18)'; c.lineWidth = 1; c.stroke();
+    const knapp = S.ship.hull < 30 && Math.sin(t * 8) > 0;
+    bar(c, TL + 14, TT + 20, 112, S.ship.hull, 100, knapp ? '#ff4d6d' : '#ff8fb0', 'Hülle'); bar(c, TL + 14, TT + 40, 112, shield, w.schild, '#7ab8ff', 'Schild'); bar(c, TL + 14, TT + 60, 112, S.fuel, w.tank, '#ffd23f', 'Treibstoff');
+    label(c, dashCd > 0 ? `Impuls ${dashCd.toFixed(1).replace('.', ',')} s` : 'Impuls bereit', TL + 14, TT + 96, dashCd > 0 ? 'rgba(255,255,255,0.45)' : '#9fd8ff', 'left', 9);
     label(c, `${Math.floor(S.credits)} Credits`, W - 14, TT + 22, '#ffd86b', 'right', 12);
     label(c, `Fracht ${cargoUsed()} / ${w.fracht}`, W - 14, TT + 38, cargoUsed() >= w.fracht ? '#ff8f7a' : 'rgba(255,255,255,0.75)', 'right', 10);
     label(c, `Netz ${netzSysteme()} / ${TOTAL}`, W - 14, TT + 52, '#7dffb0', 'right', 10);
@@ -898,17 +1097,28 @@ function makeRaum(opt) {
       label(c, `${txt} ${uhr(m.bis - S.time)}`, W - 14, ly, '#ffd86b', 'right', 9); ly += 13;
     }
     for (const n of S.nodes.filter(n => n.wunsch).slice(0, 2)) { const tx = n.wunsch.text.length > 46 ? n.wunsch.text.slice(0, 45) + '…' : n.wunsch.text; label(c, `${tx} ${uhr(n.wunsch.bis - S.time)}`, W - 14, ly, '#ff9bd0', 'right', 9); ly += 13; }
+    if (S.markt && S.markt.sys >= 0 && S.time < S.markt.bis) { label(c, `▲ ${S.markt.name} · ${SYS[S.markt.sys].name} ${uhr(S.markt.bis - S.time)}`, W - 14, ly, '#ffe9a8', 'right', 9); ly += 13; }
     if (S.artefakte.length) { label(c, `Fragmente ${S.artefakte.length} / ${ERBAUER.length}`, W - 14, ly, '#ffd86b', 'right', 9); ly += 13; }
-    label(c, `Waffe: ${waffe().name}` + (waffenFrei().length > 1 ? ' (Q)' : ''), TL + 14, TT + 82, waffe().farbe, 'left', 9);
+    label(c, waffe().name + (waffenFrei().length > 1 ? ' (Q)' : ''), TL + 14, TT + 83, waffe().farbe, 'left', 9);
     const gefahr = sys.special === 'nest' && !S.nestDown ? 'Piratennest' : ['sicher', 'Gefahr ●', 'Gefahr ●●', 'Gefahr ●●●'][sys.danger];
-    label(c, sys.name.toUpperCase(), W / 2, TT + 20, '#ffffff', 'center', 13);
+    label(c, sys.name.toUpperCase().split('').join(' '), W / 2, TT + 20, '#ffffff', 'center', 13);
+    if (kombo >= 2) { // Kombo-Anzeige mit ablaufender Zeit
+      const gr = 13 + Math.min(6, kombo) + Math.sin(t * 10) * 1; label(c, `KOMBO ×${kombo}`, W / 2, TT + 62, '#ffd86b', 'center', gr);
+      label(c, `Kopfgeld ×${String(Math.min(3, 1 + (kombo - 1) * 0.25)).replace('.', ',')}`, W / 2, TT + 76, 'rgba(255,216,107,0.8)', 'center', 9);
+      c.fillStyle = 'rgba(255,216,107,0.25)'; c.fillRect(W / 2 - 40, TT + 81, 80, 2); c.fillStyle = '#ffd86b'; c.fillRect(W / 2 - 40, TT + 81, 80 * clamp(komboT / 6, 0, 1), 2);
+    }
     label(c, ernterHat(S, S.sys) ? (mutter ? 'Ursprung der Ernter' : 'von den Erntern besetzt') : gefahr + (piratenQuota() === 0 && sys.danger ? ' · bewacht' : ''), W / 2, TT + 34, ernterHat(S, S.sys) ? '#c58bff' : sys.danger ? '#ff8f7a' : '#7dffb0', 'center', 9);
     // Radar
     const rx = W - R - 62, ry = H - U - 62, rr = 48, range = w.radar * (sys.special === 'nebel' ? 0.5 : 1), k = rr / range, sh = S.ship;
-    c.fillStyle = 'rgba(10,20,30,0.6)'; c.strokeStyle = 'rgba(120,200,255,0.4)'; c.lineWidth = 1; c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.fill(); c.stroke();
+    const rg = c.createRadialGradient(rx, ry, 4, rx, ry, rr); rg.addColorStop(0, 'rgba(20,40,70,0.75)'); rg.addColorStop(1, 'rgba(6,10,24,0.75)');
+    c.fillStyle = rg; c.strokeStyle = 'rgba(120,200,255,0.45)'; c.lineWidth = 1; c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(120,200,255,0.14)'; for (const q of [0.33, 0.66]) { c.beginPath(); c.arc(rx, ry, rr * q, 0, 7); c.stroke(); }
+    c.save(); c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.clip(); const sw = t * 1.6; // kreisender Suchstrahl
+    for (let j = 0; j < 8; j++) { c.strokeStyle = `rgba(120,220,255,${0.22 - j * 0.026})`; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + Math.cos(sw - j * 0.07) * rr, ry + Math.sin(sw - j * 0.07) * rr); c.stroke(); }
+    c.restore();
     const dot = (x, y, col, s = 2) => { const dx = (x - sh.x) * k, dy = (y - sh.y) * k; if (dx * dx + dy * dy < rr * rr) { c.fillStyle = col; c.fillRect(rx + dx - s / 2, ry + dy - s / 2, s, s); } };
     dot(0, 0, sys.farbe, 5); for (const p of sys.planets) { const q = planetPos(p); dot(q.x, q.y, p.market ? '#ffe9a8' : '#8a8aa0', 3); }
-    for (const a of ast) dot(a.x, a.y, '#6a6478', 1.5); for (const p of pir) dot(p.x, p.y, p.ernter ? '#b6ff5a' : '#ff4d4d', 3); for (const m of mines) dot(m.x, m.y, '#ff9a4a', 2);
+    for (const a of ast) dot(a.x, a.y, '#6a6478', 1.5); for (const p of pir) dot(p.x, p.y, p.ernter ? '#b6ff5a' : p.elite ? '#ffd86b' : '#ff4d4d', p.elite ? 5 : 3); for (const m of mines) dot(m.x, m.y, '#ff9a4a', 2); if (komet) dot(komet.x, komet.y, '#8fe8ff', 4);
     for (const wr of wracks) dot(wr.x, wr.y, '#c8b890', 3); const node = nodeIn(S.sys); if (node) dot(node.x, node.y, '#7dffb0', 4); if (station) dot(station.x, station.y, '#ff4d6d', 5); if (turm) dot(turm.x, turm.y, '#b6ff5a', 5); if (ruine && !ruine.offen) dot(ruine.x, ruine.y, '#ffd86b', 5); if (letzte) dot(letzte.x, letzte.y, '#ffffff', 7); if (mutter) dot(mutter.x, mutter.y, '#b6ff5a', 7);
     c.fillStyle = '#ffffff'; c.fillRect(rx - 1.5, ry - 1.5, 3, 3);
     // Hinweise
@@ -919,7 +1129,12 @@ function makeRaum(opt) {
     const recent = mode === 'dock' ? [] : S.log.filter(e => S.time - e.t < 14).slice(-4);
     recent.forEach((e, i) => { c.globalAlpha = clamp((14 - (S.time - e.t)) / 2, 0, 1); const max = Math.floor((W - L - R - 100) / 5.6); label(c, e.text.length > max ? e.text.slice(0, max - 1) + '…' : e.text, L + 14, H - U - 14 - (recent.length - 1 - i) * 13, e.col, 'left', 9); });
     c.globalAlpha = 1;
-    if (banner) { c.globalAlpha = clamp(banner.t, 0, 1); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 80, W, 54); label(c, banner.title, W / 2, 103, '#ffd86b', 'center', 15); label(c, banner.text, W / 2, 122, '#ffffff', 'center', 11); c.globalAlpha = 1; }
+    if (banner) {
+      c.globalAlpha = clamp(banner.t, 0, 1); const bg = c.createLinearGradient(0, 0, W, 0); bg.addColorStop(0, 'rgba(0,0,0,0)'); bg.addColorStop(0.2, 'rgba(6,4,20,0.8)'); bg.addColorStop(0.8, 'rgba(6,4,20,0.8)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = bg; c.fillRect(0, 96, W, 54); const lg = c.createLinearGradient(0, 0, W, 0); lg.addColorStop(0.15, 'rgba(255,216,107,0)'); lg.addColorStop(0.5, 'rgba(255,216,107,0.9)'); lg.addColorStop(0.85, 'rgba(255,216,107,0)');
+      c.fillStyle = lg; c.fillRect(0, 96, W, 1); c.fillRect(0, 149, W, 1);
+      label(c, banner.title.split('').join(' '), W / 2, 119, '#ffd86b', 'center', 14); label(c, banner.text, W / 2, 138, '#ffffff', 'center', 11); c.globalAlpha = 1;
+    }
   }
   function panel(c, x, y, wd, h, title) {
     c.fillStyle = 'rgba(8,6,20,0.88)'; c.strokeStyle = 'rgba(180,160,255,0.5)'; c.lineWidth = 1; c.beginPath(); c.roundRect(x, y, wd, h, 10); c.fill(); c.stroke();
@@ -949,8 +1164,8 @@ function makeRaum(opt) {
         else if (r === 'tuer') { const d = tuerFuer(p); label(c, d ? `Archivtür: ${d.name}, Level ${d.lvl + 1}` : 'Archivtür steht offen', 104, y, d ? '#c58bff' : col, 'left', 10); if (d) label(c, `+${d.lohn}`, 536, y, '#c58bff', 'right', 10); }
         else if (r === 'tanken') { label(c, 'Treibstoff (4 Credits)', 104, y, col, 'left', 11); label(c, `${Math.floor(S.fuel)} / ${w.tank}`, 536, y, col, 'right', 11); }
         else if (r === 'reparatur') { label(c, 'Hülle reparieren (2 Credits)', 104, y, col, 'left', 11); label(c, `${Math.ceil(S.ship.hull)} / 100`, 536, y, col, 'right', 11); }
-        else { const ware = SONDE_WAREN.find(x => x.id === r), pr = sondePreis(G, S.sys, p, ware, S.time), m = SONDE_WIRTSCHAFT[p.market][r];
-          label(c, ware.name, 104, y, col, 'left', 11); label(c, String(pr.kauf), 330, y, m < 0.9 ? '#7dffb0' : col, 'right', 11); label(c, String(pr.verkauf), 430, y, m > 1.15 ? '#ffd86b' : col, 'right', 11); label(c, String(S.cargo[r] || 0), 536, y, col, 'right', 11); }
+        else { const ware = SONDE_WAREN.find(x => x.id === r), pr = preis(p, ware), m = SONDE_WIRTSCHAFT[p.market][r];
+          label(c, ware.name + (pr.hoch ? ` ▲ ${S.markt.name}` : ''), 104, y, pr.hoch ? '#ffe9a8' : col, 'left', 11); label(c, String(pr.kauf), 330, y, m < 0.9 ? '#7dffb0' : col, 'right', 11); label(c, String(pr.verkauf), 430, y, pr.hoch || m > 1.15 ? '#ffd86b' : col, 'right', 11); label(c, String(S.cargo[r] || 0), 536, y, col, 'right', 11); }
       });
       label(c, '↑↓ wählen · → kaufen · ← verkaufen · Leertaste: alles verkaufen / annehmen / Tür öffnen', 96, 350, 'rgba(255,255,255,0.55)', 'left', 8);
       label(c, `Grün = hier billig, Gold = hier gefragt. Aufträge: ${S.auftraege.length} / 3`, 96, 338, 'rgba(255,255,255,0.55)', 'left', 9);
@@ -978,6 +1193,7 @@ function makeRaum(opt) {
       if (nodes.has(i)) { c.fillStyle = 'rgba(125,255,176,0.18)'; c.beginPath(); c.arc(p.x, p.y, 11, 0, 7); c.fill(); }
       if (ern.has(i)) { c.fillStyle = 'rgba(138,63,255,0.35)'; c.beginPath(); c.arc(p.x, p.y, i === S.ernter.ursprung ? 15 : 11, 0, 7); c.fill(); c.strokeStyle = '#b6ff5a'; c.lineWidth = 1; c.stroke(); }
       if (ernterAngriff(S, i)) { c.strokeStyle = `rgba(255,90,106,${0.5 + Math.sin(t * 6) * 0.45})`; c.lineWidth = 2; c.beginPath(); c.arc(p.x, p.y, 15, 0, 7); c.stroke(); }
+      if (marktAktiv(i)) { c.fillStyle = '#ffe9a8'; c.font = '600 11px "IBM Plex Mono", monospace'; c.fillText('▲', p.x - 16, p.y + 4); }
       const ru = ruineIn(i);
       if (ru && (S.visited.includes(i) || hat('karte') || nodes.has(i))) { c.fillStyle = S.ruinen[i] ? 'rgba(255,216,107,0.35)' : '#ffd86b'; c.fillRect(p.x + 7, p.y - 4, 5, 8); }
       if (i === 0 && finaleBereit()) { c.strokeStyle = `rgba(255,255,255,${0.6 + Math.sin(t * 4) * 0.4})`; c.lineWidth = 2; c.strokeRect(p.x - 6, p.y - 22, 12, 14); }
@@ -997,7 +1213,7 @@ function makeRaum(opt) {
     label(c, `${s.name}${extra ? ' · ' + extra : ''} · ${['sicher', 'Gefahr ●', 'Gefahr ●●', 'Gefahr ●●●'][s.danger]} · ${s.planets.length} Planeten${s.belt ? ' · Asteroiden' : ''}`, 14, H - 36, '#ffffff', 'left', 11);
     const at = ernterAngriff(S, karteSel), auf = S.auftraege.filter(m => m.sys === karteSel), ru = ruineIn(karteSel);
     const zeile2 = ern.has(karteSel) ? (karteSel === S.ernter.ursprung ? 'Ursprung der Ernter: hier ist ihr Mutterschiff.' : 'Von den Erntern besetzt: Ernte-Turm zerstören, um es zu befreien.')
-      : at ? `NOTRUF: ${n ? n.name : 'Klon'} wird angegriffen – noch ${uhr(at.t)}` : (maerkte ? 'Märkte: ' + maerkte : 'keine Märkte') + (n ? ` · Klon ${n.name} (${SONDE_ROLLEN[n.rolle].name})` : '') + (auf.length ? ` · Auftrag: ${auf[0].text}` : '') + (ru && (S.visited.includes(karteSel) || hat('karte')) ? (S.ruinen[karteSel] ? ' · Ruine (geöffnet)' : ' · RUINE DER ERBAUER') : '') + (karteSel === 0 && finaleBereit() ? ' · DIE LETZTE TÜR' : '');
+      : at ? `NOTRUF: ${n ? n.name : 'Klon'} wird angegriffen – noch ${uhr(at.t)}` : (maerkte ? 'Märkte: ' + maerkte : 'keine Märkte') + (n ? ` · Klon ${n.name} (${SONDE_ROLLEN[n.rolle].name})` : '') + (auf.length ? ` · Auftrag: ${auf[0].text}` : '') + (ru && (S.visited.includes(karteSel) || hat('karte')) ? (S.ruinen[karteSel] ? ' · Ruine (geöffnet)' : ' · RUINE DER ERBAUER') : '') + (karteSel === 0 && finaleBereit() ? ' · DIE LETZTE TÜR' : '') + (marktAktiv(karteSel) ? ` · ${S.markt.name}: ${SONDE_WAREN.find(x => x.id === S.markt.ware).name} ×${String(S.markt.f).replace('.', ',')} (${uhr(S.markt.bis - S.time)})` : '');
     label(c, zeile2.length > 92 ? zeile2.slice(0, 91) + '…' : zeile2, 14, H - 20, ern.has(karteSel) ? '#c58bff' : at ? '#ff5a6a' : 'rgba(255,255,255,0.65)', 'left', 9);
     label(c, info.text, W - 14, H - 36, info.ok ? '#7dffb0' : '#ff8f7a', 'right', 11);
     label(c, 'Pfeile: Stern wählen · Leertaste: springen · G: schließen', W - 14, H - 20, 'rgba(255,255,255,0.55)', 'right', 9);
@@ -1050,8 +1266,8 @@ function makeRaum(opt) {
     update, draw, enter, save, G,
     werte: () => w,
     status: () => ({ sys: sys.name, danger: sys.danger, hull: S.ship.hull, shield, fuel: S.fuel, tank: w.tank, credits: S.credits, cargo: { ...S.cargo }, used: cargoUsed(), fracht: w.fracht,
-      netz: netzSysteme(), total: TOTAL, nodes: netzListe().map(n => ({ ...n, stufe: klonStufe(n), sysName: SYS[n.sys].name, danger: SYS[n.sys].danger, leistung: ernterAngriff(S, n.sys) ? `WIRD ANGEGRIFFEN · ${uhr(ernterAngriff(S, n.sys).t)}` : sondeLeistung(G, S, n, w).text })), ernter: S.ernter, auftraege: S.auftraege.map(m => m.text), chronik: S.artefakte.map(a => ERBAUER.find(e => e.art === a)), finale: !!S.finale, gedenken: S.gedenken, waffe: waffe(), waffen: waffenFrei(), klone: S.nodes.length, lager: S.lager, log: S.log.slice(-6), mode, kosten: sondeKosten(w) }),
-    test: () => ({ S, sys, ast, pir, pick, mode, build, dockT, station, turm, mutter, wracks }), goto: i => betreten(i, SYS[i].nb[0]), // für Testprogramme
+      netz: netzSysteme(), total: TOTAL, nodes: netzListe().map(n => ({ ...n, stufe: klonStufe(n), sysName: SYS[n.sys].name, danger: SYS[n.sys].danger, leistung: ernterAngriff(S, n.sys) ? `WIRD ANGEGRIFFEN · ${uhr(ernterAngriff(S, n.sys).t)}` : sondeLeistung(G, S, n, w).text })), ernter: S.ernter, auftraege: S.auftraege.map(m => m.text), erfolge: SONDE_ERFOLGE.map(e => ({ name: e.name, text: e.text, lohn: e.lohn, ok: !!S.erfolge[e.id] })), chronik: S.artefakte.map(a => ERBAUER.find(e => e.art === a)), finale: !!S.finale, gedenken: S.gedenken, waffe: waffe(), waffen: waffenFrei(), klone: S.nodes.length, lager: S.lager, log: S.log.slice(-6), mode, kosten: sondeKosten(w) }),
+    test: () => ({ S, sys, ast, pir, pick, mode, build, dockT, station, turm, mutter, wracks, komet, kombo, parts }), goto: i => betreten(i, SYS[i].nb[0]), // für Testprogramme
     kill: typ => { if (typ === 'turm' && turm) schaden({ o: turm, typ: 'turm' }, 1e9); if (typ === 'mutter' && mutter) schaden({ o: mutter, typ: 'mutter' }, 1e9); if (typ === 'drohnen') for (const p of pir.slice()) if (p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); if (typ === 'piraten') for (const p of pir.slice()) if (!p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); },
     reset: () => { S = sondeNeu(); betreten(0); enter(); }
   };

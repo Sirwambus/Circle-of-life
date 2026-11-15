@@ -311,6 +311,7 @@
 <script src="welten/mondlandung.js"></script>
 <script src="kern/klang.js"></script>
 <script src="kern/kreis.js"></script>
+<script src="kern/grafik.js"></script>
 <script src="kern/sonde.js"></script>
 <script src="kern/raum.js"></script>
 <script>
@@ -995,7 +996,7 @@ const raum = makeRaum({ cats: CATS, skill: skillOf, onKreis: () => showMap(), st
   spiele: () => GAMES.map((g, i) => ({ i, name: g.name, cat: g.cat, done: doneOf(i), open: Math.min(doneOf(i), LEVELS - 1) })),
   spiel: (g, l, cb) => startLevel(g, l, cb) });
 let raumUiT = 0;
-function sondeUi(on) { document.body.classList.toggle('raum', on); $('sondeBtns').hidden = !on; $('slog').hidden = !on; $('snetz').hidden = !on; $('schronik').hidden = !on; }
+function sondeUi(on) { document.body.classList.toggle('raum', on); document.querySelector('.acts [data-k="reset"]').textContent = on ? '⚡' : 'R'; $('sondeBtns').hidden = !on; $('slog').hidden = !on; $('snetz').hidden = !on; $('schronik').hidden = !on; }
 function showRaum() {
   phase = 'raum'; stage.classList.remove('kreis'); mapCv.hidden = true; cv.hidden = false;
   btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Kreis der Spiele'; btnSonde.hidden = true; sondeUi(true);
@@ -1017,6 +1018,7 @@ function renderRaum(full) {
   const chronik = `<h3>Chronik der Erbauer · ${st.chronik.length} / ${ERBAUER.length} Fragmente</h3>`
     + (st.chronik.length ? st.chronik.map(e => `<p><b>${esc(e.titel)}.</b> ${esc(e.text)} <i>Artefakt: ${esc(e.artName)} – ${esc(e.artText)}</i></p>`).join('') : '<p>Noch keine Ruine geöffnet. In sieben Systemen liegen Ruinen der Erbauer – ihre Tore öffnen sich nur mit einem Spiel aus dem Kreis.</p>')
     + (st.finale ? `<p><b>${esc(ERBAUER_FINALE.titel)}.</b> ${esc(ERBAUER_FINALE.text)}</p>` : '')
+    + `<h3>Erfolge · ${st.erfolge.filter(e => e.ok).length} / ${st.erfolge.length}</h3><div class="lv">${st.erfolge.map(e => `<span class="${e.ok ? 'done' : ''}" title="${esc(e.text)}">${e.ok ? '✓ ' : ''}${esc(e.name)}${e.ok ? '' : ' · ' + esc(e.text)}</span>`).join('')}</div><p></p>`
     + (st.gedenken.length ? `<p><b>In Erinnerung:</b> ${st.gedenken.map(g => `${esc(g.name)} (Stufe ${g.stufe}, ${g.min} min, ${esc(g.sys)})`).join(', ')}</p>` : '');
   if ($('schronik').dataset.html !== chronik) { $('schronik').innerHTML = chronik; $('schronik').dataset.html = chronik; }
   const netzHtml = `<table><caption>Netz · alle Sonden</caption><tr><th>Nr</th><th>Name</th><th>System</th><th>Aufgabe</th><th>Leistung</th></tr>`
@@ -1026,7 +1028,7 @@ function renderRaum(full) {
   if (!full) return;
   const wv = raum.werte();
   $('levels').innerHTML = CATS.map(c => `<span class="sys" style="--c:${c.color}">${SONDE_SYSTEME[c.id]} · Stufe ${wv.stufe[c.id]}</span>`).join('');
-  $('wkeys').innerHTML = [['← →', 'drehen'], ['↑ / ↓', 'Schub / bremsen'], ['Leertaste', 'schießen'], ['Q', 'Waffe wechseln'], ['E', 'andocken'], ['B', 'replizieren'], ['G', 'Sternenkarte'], ['N', 'Netz: Sonden, Bewusstsein übertragen'], ['K', 'Kreis der Spiele: Upgrades'], ['Esc', 'Fenster schließen']]
+  $('wkeys').innerHTML = [['← →', 'drehen'], ['↑ / ↓', 'Schub / bremsen'], ['Leertaste', 'schießen'], ['R', 'Impuls: Ausweichsprung'], ['Q', 'Waffe wechseln'], ['E', 'andocken'], ['B', 'replizieren'], ['G', 'Sternenkarte'], ['N', 'Netz: Sonden, Bewusstsein übertragen'], ['K', 'Kreis der Spiele: Upgrades'], ['Esc', 'Fenster schließen']]
     .map(([a, b]) => `<kbd>${esc(a)}</kbd><span>${esc(b)}</span>`).join('');
   renderSkills();
 }

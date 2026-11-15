@@ -62,6 +62,17 @@ const Klang = (() => {
     },
     // Akkord, wenn ein Level im Kreis aufleuchtet
     chord() { if (!ac || !on || ac.currentTime < chordAt) return; chordAt = ac.currentTime + 0.5; [0, 2, 4, 7].forEach((k, i) => bell(ac.currentTime + i * 0.12, SCALE[k + 2], 0.06, 5)); },
+    // Dumpfer Krach für Explosionen: abklingendes Rauschen durch einen zufahrenden Tiefpass
+    krach(vol = 0.25, dur = 0.5) {
+      try {
+        if (!ac) return;
+        const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0), t = ac.currentTime;
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+        const src = ac.createBufferSource(), lp = ac.createBiquadFilter(), g = ac.createGain();
+        src.buffer = buf; lp.type = 'lowpass'; lp.frequency.setValueAtTime(1100, t); lp.frequency.exponentialRampToValueAtTime(70, t + dur); g.gain.value = vol;
+        src.connect(lp).connect(g).connect(ac.destination); src.start(t);
+      } catch (e) {}
+    },
     // Einzelner Ton für Spiele (Farbfolge, Sternenpfad). Funktioniert auch bei ausgeschalteter Musik.
     tone(f, dur = 0.6) {
       try {
