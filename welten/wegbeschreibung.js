@@ -120,7 +120,7 @@ function makeWegbeschreibung(next, level = 0) {
         const n = SEQ ? 1 : S, bw = SEQ ? 220 : Math.min(600, 40 + n * 82), bx = W / 2 - bw / 2, by = path[0][1] < 3 ? 262 : 84; // Zettel verdeckt den Start nicht
         c.fillStyle = 'rgba(244,234,210,0.96)'; c.beginPath(); c.roundRect(bx, by, bw, 100, 10); c.fill();
         c.strokeStyle = '#8a6a3a'; c.lineWidth = 2; c.beginPath(); c.roundRect(bx + 4, by + 4, bw - 8, 92, 8); c.stroke();
-        label(c, SEQ ? `Wegbeschreibung ${vis.length ? vis[0] + 1 : '–'} / ${S}` : 'Wegbeschreibung', W / 2, by + 24, '#5a3a1a', 'center', 13);
+        label(c, SEQ ? `Abschnitt ${vis.length ? vis[0] + 1 : '–'} / ${S}` : 'Wegbeschreibung', W / 2, by + 24, '#5a3a1a', 'center', 13);
         vis.forEach((i, k) => {
           const s = segs[i], cx = SEQ ? W / 2 : bx + 20 + 41 + k * 82;
           label(c, ARROW[s.d.join(',')], cx, by + 70, '#2a1a4a', 'center', 34);

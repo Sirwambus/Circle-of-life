@@ -40,6 +40,7 @@ function makeRaum(opt) {
   let mode = 'flug', dockT = null, dockRow = 0, karteSel = 0, sprung = null, totT = 0, banner = null, shield = w.schild, noDmg = 9, fireCd = 0, blitz = [];
   let ziel = null, zielA = 0, komet = null, kometT = 60, immun = 0, dashCd = 0, dashMax = 3, dashT = 0, floats = [], blitzBild = 0, kombo = 0, komboT = 0, erfolgT = 0;
   let zeitlupe = 0, stopp = 0, wellen = [], glut = [], glutT = 0, spurB = [], dashLad = 1, dashHit = null, perfektDash = false, phoenixDa = true, begl = [], wahlSel = 0, wahlT = 0, lichtOx = 0, lichtOy = 0, zielInfo = null, zielT = 0;
+  let hand = null, meld = null, meldT = -1; // hand: Handy-Ansicht { u: Einheiten pro Bildschirmpunkt, f: Vergrößerung, karte }
   let ruine = null, letzte = null, geschichte = null, turm = null, mutter = null, dronT = 0, flamme = false, netzSel = 0, netzTop = 0, saveT = 0, spawnT = 0, astT = 0, hint = '', hintT = 0, fullT = 0, t = 0, shake = 0;
   const rep = makeRepeater(0.3, 0.09);
 
@@ -456,7 +457,10 @@ function makeRaum(opt) {
   function pruefeSieg() { if (!S.sieg && netzSysteme() >= TOTAL) { S.sieg = true; mode = 'sieg'; log('Das Netz ist vollständig. Du bist überall.', '#ffd86b'); Klang.chord(); } }
 
   // ---------- Sternenkarte ----------
-  const karteXY = i => ({ x: 30 + SYS[i].x * 0.58, y: 22 + SYS[i].y * 0.53 });
+  // Am Handy nutzt die Karte den Platz neben bzw. über dem Infoblatt; hochkant liegt sie gedreht
+  let kf = null;
+  const karteXY = i => { const s = SYS[i]; return !kf ? { x: 30 + s.x * 0.58, y: 22 + s.y * 0.53 } : kf.hoch ? { x: kf.x + (s.y - KG.y0) / KG.h * kf.w, y: kf.y + (s.x - KG.x0) / KG.w * kf.h } : { x: kf.x + (s.x - KG.x0) / KG.w * kf.w, y: kf.y + (s.y - KG.y0) / KG.h * kf.h }; };
+  const KG = (() => { const X = SYS.map(s => s.x), Y = SYS.map(s => s.y), x0 = Math.min(...X), y0 = Math.min(...Y); return { x0, y0, w: Math.max(...X) - x0, h: Math.max(...Y) - y0 }; })(); // Ausdehnung der Galaxie
   function sprungInfo(z) {
     if (z === S.sys) return { ok: false, text: 'Hier bist du gerade.' };
     const d = G.dist(S.sys, z), lane = sys.nb.includes(z), fern = w.fernsprung && d <= w.fernsprung;
@@ -1277,6 +1281,20 @@ function makeRaum(opt) {
     if (k > 0.01) { const g = c.createLinearGradient(x, 0, x + wd, 0); g.addColorStop(0, col + 'aa'); g.addColorStop(1, col); c.fillStyle = g; c.beginPath(); c.roundRect(x, y, Math.max(6, wd * k), 6, 3); c.fill(); c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(x + 2, y + 1, Math.max(2, wd * k - 4), 1.2); }
     label(c, name, x, y - 3, 'rgba(255,255,255,0.6)', 'left', 8); label(c, `${Math.ceil(v)}/${max}`, x + wd, y - 3, 'rgba(255,255,255,0.85)', 'right', 8);
   }
+  function radar(c, rx, ry, rr) {
+    const range = w.radar * (sys.special === 'nebel' ? 0.5 : 1), k = rr / range, sh = S.ship;
+    const rg = c.createRadialGradient(rx, ry, 4, rx, ry, rr); rg.addColorStop(0, 'rgba(20,40,70,0.75)'); rg.addColorStop(1, 'rgba(6,10,24,0.75)');
+    c.fillStyle = rg; c.strokeStyle = 'rgba(120,200,255,0.45)'; c.lineWidth = 1; c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(120,200,255,0.14)'; for (const q of [0.33, 0.66]) { c.beginPath(); c.arc(rx, ry, rr * q, 0, 7); c.stroke(); }
+    c.save(); c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.clip(); const sw = t * 1.6; // kreisender Suchstrahl
+    for (let j = 0; j < 8; j++) { c.strokeStyle = `rgba(120,220,255,${0.22 - j * 0.026})`; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + Math.cos(sw - j * 0.07) * rr, ry + Math.sin(sw - j * 0.07) * rr); c.stroke(); }
+    c.restore();
+    const dot = (x, y, col, s = 2) => { const dx = (x - sh.x) * k, dy = (y - sh.y) * k; if (dx * dx + dy * dy < rr * rr) { c.fillStyle = col; c.fillRect(rx + dx - s / 2, ry + dy - s / 2, s, s); } };
+    dot(0, 0, sys.farbe, 5); for (const p of sys.planets) { const q = planetPos(p); dot(q.x, q.y, p.market ? '#ffe9a8' : '#8a8aa0', 3); }
+    for (const a of ast) dot(a.x, a.y, '#6a6478', 1.5); for (const p of pir) dot(p.x, p.y, p.ernter ? '#b6ff5a' : p.elite ? '#ffd86b' : '#ff4d4d', p.elite ? 5 : 3); for (const m of mines) dot(m.x, m.y, '#ff9a4a', 2); if (komet) dot(komet.x, komet.y, '#8fe8ff', 4);
+    for (const wr of wracks) dot(wr.x, wr.y, '#c8b890', 3); const node = nodeIn(S.sys); if (node) dot(node.x, node.y, '#7dffb0', 4); if (station) dot(station.x, station.y, '#ff4d6d', 5); if (turm) dot(turm.x, turm.y, '#b6ff5a', 5); if (ruine && !ruine.offen) dot(ruine.x, ruine.y, '#ffd86b', 5); if (letzte) dot(letzte.x, letzte.y, '#ffffff', 7); if (mutter) dot(mutter.x, mutter.y, '#b6ff5a', 7);
+    c.fillStyle = '#ffffff'; c.fillRect(rx - 1.5, ry - 1.5, 3, 3);
+  }
   function drawHud(c) {
     const sh0 = S.ship;
     // Tafel oben links: Hülle, Schild, Treibstoff, Waffe, Impuls
@@ -1317,18 +1335,7 @@ function makeRaum(opt) {
       }
     }
     // Radar
-    const rx = W - R - 62, ry = H - U - 62, rr = 48, range = w.radar * (sys.special === 'nebel' ? 0.5 : 1), k = rr / range, sh = S.ship;
-    const rg = c.createRadialGradient(rx, ry, 4, rx, ry, rr); rg.addColorStop(0, 'rgba(20,40,70,0.75)'); rg.addColorStop(1, 'rgba(6,10,24,0.75)');
-    c.fillStyle = rg; c.strokeStyle = 'rgba(120,200,255,0.45)'; c.lineWidth = 1; c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.fill(); c.stroke();
-    c.strokeStyle = 'rgba(120,200,255,0.14)'; for (const q of [0.33, 0.66]) { c.beginPath(); c.arc(rx, ry, rr * q, 0, 7); c.stroke(); }
-    c.save(); c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.clip(); const sw = t * 1.6; // kreisender Suchstrahl
-    for (let j = 0; j < 8; j++) { c.strokeStyle = `rgba(120,220,255,${0.22 - j * 0.026})`; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + Math.cos(sw - j * 0.07) * rr, ry + Math.sin(sw - j * 0.07) * rr); c.stroke(); }
-    c.restore();
-    const dot = (x, y, col, s = 2) => { const dx = (x - sh.x) * k, dy = (y - sh.y) * k; if (dx * dx + dy * dy < rr * rr) { c.fillStyle = col; c.fillRect(rx + dx - s / 2, ry + dy - s / 2, s, s); } };
-    dot(0, 0, sys.farbe, 5); for (const p of sys.planets) { const q = planetPos(p); dot(q.x, q.y, p.market ? '#ffe9a8' : '#8a8aa0', 3); }
-    for (const a of ast) dot(a.x, a.y, '#6a6478', 1.5); for (const p of pir) dot(p.x, p.y, p.ernter ? '#b6ff5a' : p.elite ? '#ffd86b' : '#ff4d4d', p.elite ? 5 : 3); for (const m of mines) dot(m.x, m.y, '#ff9a4a', 2); if (komet) dot(komet.x, komet.y, '#8fe8ff', 4);
-    for (const wr of wracks) dot(wr.x, wr.y, '#c8b890', 3); const node = nodeIn(S.sys); if (node) dot(node.x, node.y, '#7dffb0', 4); if (station) dot(station.x, station.y, '#ff4d6d', 5); if (turm) dot(turm.x, turm.y, '#b6ff5a', 5); if (ruine && !ruine.offen) dot(ruine.x, ruine.y, '#ffd86b', 5); if (letzte) dot(letzte.x, letzte.y, '#ffffff', 7); if (mutter) dot(mutter.x, mutter.y, '#b6ff5a', 7);
-    c.fillStyle = '#ffffff'; c.fillRect(rx - 1.5, ry - 1.5, 3, 3);
+    radar(c, W - R - 62, H - U - 62, 48);
     // Hinweise
     const z = mode === 'flug' ? dockZiel() : null;
     let tip = mode !== 'flug' ? '' : hintT > 0 ? hint : z ? `E: andocken · ${dockLabel(z)}` : build ? `Replikator ${Math.floor(build.t / build.T * 100)} %` : '';
@@ -1394,7 +1401,7 @@ function makeRaum(opt) {
     }
   }
   function drawKarte(c) {
-    c.fillStyle = 'rgba(3,2,12,0.94)'; c.fillRect(0, 0, W, H);
+    if (!hand) { c.fillStyle = 'rgba(3,2,12,0.94)'; c.fillRect(0, 0, W, H); }
     const known = bekannt(), nodes = new Set(S.nodes.map(n => n.sys)), ern = new Set(S.ernter.sys);
     for (const [a, b] of G.lanes) {
       if (!known.has(a) && !known.has(b)) continue;
@@ -1402,6 +1409,7 @@ function makeRaum(opt) {
       c.strokeStyle = net ? 'rgba(125,255,176,0.7)' : rot ? 'rgba(197,139,255,0.75)' : 'rgba(150,140,220,0.18)'; c.lineWidth = net || rot ? 2 : 1; if (net || rot) { c.shadowColor = net ? '#7dffb0' : '#8a3fff'; c.shadowBlur = 8; }
       c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke(); c.shadowBlur = 0;
     }
+    if (hand) { const p = karteXY(S.sys); c.strokeStyle = 'rgba(255,224,138,0.75)'; c.lineWidth = 2; for (const i of sys.nb) { const q = karteXY(i); c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke(); } } // hierhin kannst du springen
     SYS.forEach((s, i) => {
       const p = karteXY(i), kn = known.has(i);
       if (!kn) { c.fillStyle = 'rgba(255,255,255,0.15)'; c.fillRect(p.x - 1, p.y - 1, 2, 2); return; }
@@ -1416,10 +1424,11 @@ function makeRaum(opt) {
       c.fillStyle = s.special === 'loch' ? '#000' : s.farbe; c.beginPath(); c.arc(p.x, p.y, s.special === 'loch' ? 4 : 3.5, 0, 7); c.fill();
       if (s.special === 'loch') { c.strokeStyle = '#ff9a4a'; c.lineWidth = 1; c.stroke(); }
       if (s.danger && !(s.special === 'nest' && S.nestDown)) { c.strokeStyle = ['', 'rgba(255,200,120,0.5)', 'rgba(255,140,90,0.7)', 'rgba(255,70,70,0.9)'][s.danger]; c.lineWidth = 1; c.beginPath(); c.arc(p.x, p.y, 6.5, 0, 7); c.stroke(); }
-      if (S.visited.includes(i) || nodes.has(i) || ern.has(i) || i === karteSel) label(c, s.name, p.x, p.y - 9, nodes.has(i) ? '#7dffb0' : ern.has(i) ? '#c58bff' : 'rgba(255,255,255,0.6)', 'center', 8);
+      if (hand ? i === karteSel || i === S.sys && Math.hypot(p.x - karteXY(karteSel).x, p.y - karteXY(karteSel).y) > 34 * hand.u : S.visited.includes(i) || nodes.has(i) || ern.has(i) || i === karteSel) label(c, s.name, clamp(p.x, hand ? 50 * hand.u : 0, W - (hand ? 50 * hand.u : 0)), p.y - (hand ? 15 : 9), nodes.has(i) ? '#7dffb0' : ern.has(i) ? '#c58bff' : 'rgba(255,255,255,0.6)', 'center', 8);
     });
     const me = karteXY(S.sys); c.strokeStyle = '#ffffff'; c.lineWidth = 1.5; c.beginPath(); c.arc(me.x, me.y, 9 + Math.sin(t * 4), 0, 7); c.stroke();
     const sp = karteXY(karteSel); c.strokeStyle = '#ffd86b'; c.lineWidth = 2; c.beginPath(); c.arc(sp.x, sp.y, 13, 0, 7); c.stroke();
+    if (hand) return; // Infos stehen im Blatt
     // Infobox
     const s = SYS[karteSel], info = sprungInfo(karteSel), n = nodeIn(karteSel);
     c.fillStyle = 'rgba(20,16,40,0.9)'; c.fillRect(0, H - 54, W, 54);
@@ -1455,6 +1464,8 @@ function makeRaum(opt) {
   }
   // Tippen oder Klicken auf das Bild (Koordinaten im Sichtfeld)
   function tipp(x, y) {
+    if (mode === 'karte' && hand) { let b = -1, bd = 44 * hand.u; const known = bekannt(); SYS.forEach((s, i) => { if (!known.has(i)) return; const p = karteXY(i), d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; b = i; } }); if (b >= 0) { karteSel = b; Klang.tone(520, 0.05); } return; }
+    if (hand) return;
     if (mode !== 'wahl' || wahlT < 0.5) return; const fx = x - (W - 640) / 2, fy = y - Math.max(0, (H - U - 400) / 2);
     S.evo.angebot.some((id, k) => { if (fx < KARTE.x(k) || fx > KARTE.x(k) + KARTE.w || fy < KARTE.y - 10 || fy > KARTE.y + KARTE.h) return false; if (wahlSel === k || matchMedia('(pointer: coarse)').matches) wahlNehmen(k); else wahlSel = k; return true; });
   }
@@ -1472,7 +1483,12 @@ function makeRaum(opt) {
     fn(c); c.restore(); W = vw; H = vh; L = vl; R = vr; U = vu; TL = vtl; TT = vtt;
   }
   function draw(c, v = {}) {
-    W = v.w || 640; H = v.h || 400; L = v.l || 0; R = v.r || 0; U = v.b || 0; TL = v.tl || 0; TT = v.tt || 0;
+    W = v.w || 640; H = v.h || 400; L = v.l || 0; R = v.r || 0; U = v.b || 0; TL = v.tl || 0; TT = v.tt || 0; hand = v.hand || null; kf = null;
+    if (hand && ['karte', 'netz', 'geschichte', 'wahl', 'dock'].includes(mode)) {
+      drawWelt(c); c.fillStyle = 'rgba(3,2,12,0.94)'; c.fillRect(0, 0, W, H);
+      if (mode === 'karte') { const u = hand.u, f = hand.karte; kf = { x: f.x * u, y: f.y * u, w: f.w * u, h: f.h * u, hoch: f.hoch }; drawKarte(c); }
+      return;
+    }
     if (mode === 'karte') { drawWelt(c); fenster(c, drawKarte, true); return; }
     if (mode === 'netz') { drawWelt(c); fenster(c, drawNetz, true); return; }
     if (mode === 'geschichte') { drawWelt(c); fenster(c, drawGeschichte, true); return; }
@@ -1484,10 +1500,105 @@ function makeRaum(opt) {
     }
     drawWelt(c); licht(c);
     if (mode === 'wahl') { fenster(c, drawWahl, false, 0.72); return; }
-    drawHud(c);
+    if (hand) drawHudHand(c); else drawHud(c);
     if (mode === 'dock') fenster(c, drawDock);
     if (mode === 'tot') { c.fillStyle = `rgba(0,0,0,${Math.min(0.7, totT / 2)})`; c.fillRect(0, 0, W, H); label(c, 'Sonde zerstört', W / 2, H / 2 - 10, '#ff8f7a', 'center', 20); if (totT > 1.5) label(c, 'Leertaste: Bewusstsein aus dem Backup laden', W / 2, H / 2 + 18, '#ffffff', 'center', 12); }
     if (mode === 'sieg') { c.fillStyle = 'rgba(0,0,0,0.65)'; c.fillRect(0, 0, W, H); label(c, 'DAS NETZ IST VOLLSTÄNDIG', W / 2, H / 2 - 16, '#ffd86b', 'center', 22); label(c, `${S.nodes.length} Klone in allen ${TOTAL} Systemen. Du bist überall.`, W / 2, H / 2 + 12, '#ffffff', 'center', 12); label(c, 'Leertaste: weiterfliegen', W / 2, H / 2 + 36, 'rgba(255,255,255,0.6)', 'center', 10); }
+  }
+
+  // ---------- Handy: wenige, große Anzeigen (Maße in Bildschirmpunkten) ----------
+  function umbruch(c, text, max, zeilen, size) {
+    c.font = `600 ${size}px "IBM Plex Mono", monospace`; const Z = []; let l = '';
+    for (const wort of text.split(' ')) { if (l && c.measureText(l + ' ' + wort).width > max) { Z.push(l); l = wort; } else l = l ? l + ' ' + wort : wort; } Z.push(l);
+    if (Z.length > zeilen) { Z.length = zeilen; Z[zeilen - 1] = Z[zeilen - 1].slice(0, -1) + '…'; } return Z;
+  }
+  function kasten(c, Z, x, y, size, col, rand) { // mittig um x, beginnt bei y; liefert die Unterkante
+    const br = Math.max(...Z.map(l => c.measureText(l).width)) + 20, h = Z.length * (size + 4) + 8;
+    c.fillStyle = 'rgba(6,6,22,0.72)'; c.beginPath(); c.roundRect(x - br / 2, y, br, h, 9); c.fill(); if (rand) { c.strokeStyle = rand; c.lineWidth = 1; c.stroke(); }
+    Z.forEach((l, i) => label(c, l, x, y + size + 3 + i * (size + 4), col, 'center', size)); return y + h;
+  }
+  function drawHudHand(c) {
+    const f = hand.u * hand.f, sh = S.ship, min0 = schrift.min; schrift.min = 0; c.save(); c.scale(f, f);
+    const vw = W / f, vh = H / f, l = L / f, r = R / f, u = U / f, tl = TL / f, tt = TT / f, hoch = vh > vw, mx = hoch ? vw / 2 : (tl + 122 + vw - 118) / 2, mb = hoch ? vw - 24 : vw - tl - 122 - 130;
+    // Balken mit Schrift darin
+    const balken = (y, v, max, col, name) => { const x = tl + 8, wd = 112, k = clamp(v / max, 0, 1); c.fillStyle = 'rgba(8,8,26,0.72)'; c.beginPath(); c.roundRect(x, y, wd, 18, 5); c.fill(); if (k > 0.02) { c.fillStyle = col; c.globalAlpha = 0.55; c.beginPath(); c.roundRect(x, y, Math.max(8, wd * k), 18, 5); c.fill(); c.globalAlpha = 1; } label(c, name, x + 6, y + 13, '#ffffff', 'left', 12); label(c, String(Math.ceil(v)), x + wd - 6, y + 13, '#ffffff', 'right', 12); };
+    balken(tt + 6, sh.hull, 100, sh.hull < 30 && Math.sin(t * 8) > 0 ? '#ff2040' : '#ff6f98', 'Hülle'); balken(tt + 27, shield, w.schild, '#4a9aff', 'Schild'); balken(tt + 48, S.fuel, w.tank, '#d8a800', 'Tank');
+    if (S.evo.stufe < EVO_MAX) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(tl + 8, tt + 70, 112, 4); c.fillStyle = '#c8ff7a'; c.fillRect(tl + 8, tt + 70, 112 * clamp(S.evo.xp / evoBedarf(S.evo.stufe), 0, 1), 4); }
+    label(c, `${Math.floor(S.credits)} Cr`, vw - 10, tt + 20, '#ffd86b', 'right', 15);
+    label(c, `Fracht ${cargoUsed()}/${w.fracht}`, vw - 10, tt + 39, cargoUsed() >= w.fracht ? '#ff8f7a' : '#ffffff', 'right', 12);
+    label(c, `Netz ${netzSysteme()}/${TOTAL}`, vw - 10, tt + 56, '#7dffb0', 'right', 12);
+    label(c, sys.name, mx, tt + 20, '#ffffff', 'center', 15);
+    const ernt = ernterHat(S, S.sys); label(c, ernt ? 'Ernter' : sys.danger ? 'Gefahr ' + '●'.repeat(sys.danger) : 'sicher', mx, tt + 37, ernt ? '#c58bff' : sys.danger ? '#ff8f7a' : '#7dffb0', 'center', 12);
+    let y = hoch ? tt + 82 : tt + 44;
+    const mitte = (Z, size, col, rand) => { y = kasten(c, Z, mx, y, size, col, rand) + 5; };
+    // Immer nur eine Sache auf einmal, die dringendste zuerst
+    const at = S.ernter.angriffe[0], an = at && S.nodes.find(x => x.sys === at.sys);
+    if (banner) { c.globalAlpha = clamp(banner.t, 0, 1); mitte(umbruch(c, banner.title, mb, 1, 14), 14, '#ffd86b'); mitte(umbruch(c, banner.text, mb, 2, 13), 13, '#ffffff'); c.globalAlpha = 1; }
+    else if (kombo >= 2) mitte(umbruch(c, `Kombo ×${kombo}`, mb, 1, 16), 16, '#ffd86b');
+    else if (at) mitte(umbruch(c, `Notruf aus ${SYS[at.sys].name}${an ? ': ' + an.name : ''} · ${uhr(at.t)}`, mb, 2, 13), 13, '#ff8f9a', '#ff5a6a');
+    if (mode === 'flug') {
+      const u0 = f, sx = (sh.x + lichtOx) / u0, sy = (sh.y + lichtOy) / u0;
+      const pfeil = (o, col, rad, gr, al, immer) => { const dx = o.x - sh.x, dy = o.y - sh.y, d = Math.hypot(dx, dy), px = (o.x + lichtOx) / u0, py = (o.y + lichtOy) / u0; if (d < 130 || (!immer && px > l * 0.6 && py > 12 && px < vw - r * 0.6 && py < vh - u - 12)) return d; const a = Math.atan2(dy, dx); c.save(); c.translate(sx + Math.cos(a) * rad, sy + Math.sin(a) * rad); c.rotate(a); c.globalAlpha = al; c.fillStyle = col; c.beginPath(); c.moveTo(gr, 0); c.lineTo(-gr * 0.7, -gr * 0.8); c.lineTo(-gr * 0.25, 0); c.lineTo(-gr * 0.7, gr * 0.8); c.closePath(); c.fill(); c.restore(); c.globalAlpha = 1; return d; };
+      for (const p of pir) { const d = Math.hypot(p.x - sh.x, p.y - sh.y); if (d < 900) pfeil(p, p.elite ? '#ffd86b' : Schiffe.FARBE[p.art], 70, 6, clamp(1.15 - d / 900, 0.3, 0.95)); }
+      if (zielInfo) { const d = zielInfo.o && !zielInfo.o.dead ? pfeil(zielInfo.o, '#ffe08a', 52 + Math.sin(t * 4) * 3, 9, 0.95, true) : 0; if (!banner && kombo < 2 && !at) mitte(umbruch(c, tasten(zielInfo.text) + (d > 130 ? ` ·\u00a0${Math.round(d / 10)}\u00a0km` : ''), mb, 2, 13), 13, '#ffe08a', 'rgba(255,224,138,0.35)'); }
+    }
+    // Unten: ein Hinweis oder die neueste Meldung (eine nach der anderen)
+    const z = mode === 'flug' ? dockZiel() : null, tip = mode !== 'flug' ? '' : hintT > 0 ? hint : z ? `„Dock“: ${dockLabel(z)}` : build ? `Replikator ${Math.floor(build.t / build.T * 100)} %` : '';
+    if (!meld || t > meld.bis) { const n = S.log.filter(q => q.t > meldT && S.time - q.t < 14)[0]; if (n) { meldT = n.t; meld = { e: n, bis: t + clamp(n.text.length * 0.055, 2.5, 6) }; } else meld = null; }
+    const br = hoch ? vw - 116 : vw - l - r - 116, bx = hoch ? 8 + br / 2 : l + 8 + br / 2;
+    if (mode === 'flug' && (tip || meld)) { const text = tasten(tip || meld.e.text), Z = umbruch(c, text, br - 20, 6, 13); kasten(c, Z, bx, vh - u - 16 - Z.length * 17, 13, tip ? '#ffffff' : meld.e.col); }
+    c.restore(); radar(c, W - R - 50 * f, H - U - 50 * f, 42 * f); schrift.min = min0;
+  }
+  // Inhalt der Handy-Ansichten (kern/blatt.js zeichnet sie)
+  function ansicht() {
+    const h = hintT > 0 ? hint : '';
+    if (mode === 'dock' && dockT) {
+      const z = dockT, rows = dockRows(), zeilen = [], a = { art: 'dock', hint: h, zeilen }, frei = `${Math.floor(S.credits)} Credits · Fracht ${cargoUsed()} von ${w.fracht}`;
+      if (z.typ === 'knoten') {
+        const n = z.n; a.titel = n.name; a.unter = `Stufe ${klonStufe(n)} · ${SONDE_STIMMUNG[n.stimmung]} · Fracht ${cargoUsed()} von ${w.fracht}`; a.text = n.wunsch ? 'Wunsch: ' + n.wunsch.text.replace(n.name + ' ', '') : '';
+        zeilen.push({ id: 'rolle', name: 'Aufgabe: ' + SONDE_ROLLEN[n.rolle].name, info: SONDE_ROLLEN[n.rolle].text, farbe: '#ffd86b', knoepfe: [['◀', 'left'], ['▶', 'right']] });
+        for (const [id, name] of [['metall', 'Metall'], ['kristall', 'Kristall']]) zeilen.push({ id, name, info: `Lager ${Math.floor(S.lager[id])} · an Bord ${S.cargo[id] || 0}`, knoepfe: [['−', 'left'], ['+', 'right'], ['Alles', 'action']] });
+        zeilen.push({ id: 'credits', name: 'Credits', info: `Im Lager ${Math.floor(S.lager.credits)}`, knoepfe: [['Abholen', 'action', 'breit']] });
+        if (rows.includes('wunsch')) { const wn = SONDE_WAREN.find(x => x.id === n.wunsch.ware).name; zeilen.push({ id: 'wunsch', name: `${n.wunsch.menge} ${wn} schenken`, info: `an Bord ${S.cargo[n.wunsch.ware] || 0}`, farbe: '#ff9bd0', knoepfe: [['Schenken', 'action', 'breit']] }); }
+        return a;
+      }
+      const p = z.p; a.titel = p.name;
+      if (!rows.length) { const ab = p.market; a.unter = ab ? `${p.market}, von den Erntern abgeerntet` : `${p.kind}, unbewohnt`; a.text = ab ? 'Hier gibt es nichts mehr zu handeln. Zerstöre den Ernte-Turm, um das System zu befreien.' : p.kind === 'Gasriese' ? `Du schöpfst Treibstoff: ${Math.floor(S.fuel)} von ${w.tank}.` : `Du baust ${p.kind === 'Eiswelt' ? 'Eiskristalle' : p.kind === 'Ozeanwelt' ? 'Algen und Fische' : 'Erz'} ab. Fracht ${cargoUsed()} von ${w.fracht}.`; return a; }
+      a.unter = `${p.market} · ${frei}`;
+      const d = tuerFuer(p), o = angebotFuer(p);
+      if (o) zeilen.push({ id: 'auftrag', name: 'Auftrag: ' + o.text, info: `+${o.lohn} Credits · Zeit ${uhr(o.frist)}`, farbe: '#ffd86b', knoepfe: [['Annehmen', 'action', 'breit']] });
+      if (d) zeilen.push({ id: 'tuer', name: 'Archivtür', info: `${d.name}, Level ${d.lvl + 1} · +${d.lohn} Credits`, farbe: '#c58bff', knoepfe: [['Spielen', 'action', 'breit']] });
+      zeilen.push({ id: 'tanken', name: 'Treibstoff', info: `${Math.floor(S.fuel)} von ${w.tank} · 4 Credits je Einheit`, knoepfe: [['Volltanken', 'action', 'breit']] }, { id: 'reparatur', name: 'Hülle', info: `${Math.ceil(S.ship.hull)} von 100 · 2 Credits je Punkt`, knoepfe: [['Reparieren', 'action', 'breit']] });
+      for (const ware of SONDE_WAREN) { const pr = preis(p, ware), m = SONDE_WIRTSCHAFT[p.market][ware.id], gut = pr.hoch || m > 1.15; zeilen.push({ id: ware.id, art: 'ware', name: ware.name + (gut ? ' · gefragt' : m < 0.9 ? ' · billig' : ''), farbe: gut ? '#ffd86b' : m < 0.9 ? '#7dffb0' : '#fff', info: `an Bord ${S.cargo[ware.id] || 0}`, knoepfe: [[`Kauf ${pr.kauf}`, 'right'], [`Verkauf ${pr.verkauf}`, 'left'], ['Alles weg', 'action']] }); }
+      return a;
+    }
+    if (mode === 'netz') {
+      const F = { bergbau: '#ffd23f', handel: '#2fd4a5', wache: '#ff6b9a', pionier: '#9b6bff' }, N = netzListe(), tr = Math.ceil(S.transferBis - S.time);
+      return { art: 'netz', hint: h, unter: `${N.length} Klone in ${netzSysteme()} von ${TOTAL} Systemen`, lager: `Lager: ${Math.floor(S.lager.metall)} Metall, ${Math.floor(S.lager.kristall)} Kristall, ${Math.floor(S.lager.credits)} Credits` + (tr > 0 ? ` · Hinreisen in ${tr} s` : ''),
+        klone: N.map((n, i) => { const at = ernterAngriff(S, n.sys); return { zeile: String(i + 1), nr: n.nr, name: n.name + ' ' + '★'.repeat(klonStufe(n)), ort: SYS[n.sys].name, rolle: SONDE_ROLLEN[n.rolle].name, farbe: F[n.rolle], text: at ? `Wird angegriffen! Noch ${uhr(at.t)}` : sondeLeistung(G, S, n, w).text }; }) };
+    }
+    if (mode === 'karte') {
+      const s = SYS[karteSel], i = sprungInfo(karteSel), n = nodeIn(karteSel), at = ernterAngriff(S, karteSel), auf = S.auftraege.filter(m => m.sys === karteSel), T = [], M = s.planets.filter(p => p.market).map(p => p.market);
+      if (S.ernter.sys.includes(karteSel)) T.push(karteSel === S.ernter.ursprung ? 'Ursprung der Ernter: Hier ist ihr Mutterschiff.' : 'Von den Erntern besetzt.');
+      if (at) T.push(`Notruf! Noch ${uhr(at.t)}.`); if (auf.length) T.push('Auftrag: ' + auf[0].text + '.'); if (n) T.push(`Klon ${n.name} (${SONDE_ROLLEN[n.rolle].name}).`);
+      if (ruineIn(karteSel) && (S.visited.includes(karteSel) || hat('karte'))) T.push(S.ruinen[karteSel] ? 'Ruine, geöffnet.' : 'Ruine der Erbauer!'); if (karteSel === 0 && finaleBereit()) T.push('Hier steht die letzte Tür.');
+      if (marktAktiv(karteSel)) T.push(`${S.markt.name}: ${SONDE_WAREN.find(x => x.id === S.markt.ware).name} ist ${String(S.markt.f).replace('.', ',')}-mal so viel wert.`); T.push(M.length ? 'Märkte: ' + M.join(', ') + '.' : 'Keine Märkte.');
+      const extra = { heimat: 'Heimat', loch: 'Schwarzes Loch', nebel: 'Nebel', minen: 'Minenfeld', nest: S.nestDown ? 'zerstörtes Nest' : 'Piratennest' }[s.special];
+      return { art: 'karte', hint: h, name: s.name, unter: (extra ? extra + ' · ' : '') + (s.danger ? 'Gefahr ' + '●'.repeat(s.danger) : 'sicher') + ` · Tank ${Math.floor(S.fuel)}`, text: T.join(' '), ok: i.ok, knopf: i.ok ? `Springen (${i.kosten} Treibstoff)` : karteSel === S.sys ? 'Du bist hier' : i.kosten ? `Zu wenig Treibstoff (${i.kosten})` : 'Zu weit weg' };
+    }
+    if (mode === 'wahl') return { art: 'wahl', stufe: S.evo.stufe - S.evo.offen + 1, karten: S.evo.angebot.map(id => { const m = MODULE.find(x => x.id === id), st = mod(id); return { id, name: m.name, farbe: catColor[m.cat], stufe: st ? `Stufe ${st + 1}` : 'Neu', text: m.text[st] }; }) };
+    if (mode === 'geschichte' && geschichte) { const k = Bilder.geschichteKlein(geschichte.nr); return { art: 'geschichte', titel: geschichte.titel, text: geschichte.text, extra: geschichte.extra, extra2: geschichte.extra2, bild: k ? k.replace('-klein', '') : '' }; }
+    return null;
+  }
+  // Zeile wählen, die der nächste Tastendruck betrifft
+  function zeile(id) { if (mode === 'dock') { const i = dockRows().indexOf(id); if (i >= 0) dockRow = i; } else if (mode === 'netz') netzSel = +id; }
+  // Was gerade läuft, fürs Info-Blatt auf dem Handy
+  function jetzt() {
+    const T = S.auftraege.map(m => `Auftrag: ${m.text}${m.typ === 'kopf' ? ` (${m.n} von ${m.anzahl})` : ''} · ${uhr(m.bis - S.time)}`);
+    for (const n of S.nodes) if (n.wunsch) T.push(`${n.wunsch.text} · ${uhr(n.wunsch.bis - S.time)}`);
+    if (S.markt && S.markt.sys >= 0 && S.time < S.markt.bis) T.push(`${S.markt.name} in ${SYS[S.markt.sys].name} · ${uhr(S.markt.bis - S.time)}`);
+    if (S.ernter.an && !S.ernter.besiegt) T.push(`Die Ernter halten ${S.ernter.sys.length} System${S.ernter.sys.length === 1 ? '' : 'e'}.`);
+    return T;
   }
 
   // Wird aufgerufen, wenn man aus dem Kreis zurück ins All kommt: Upgrades übernehmen
@@ -1513,6 +1624,7 @@ function makeRaum(opt) {
     werte: () => w,
     status: () => ({ sys: sys.name, danger: sys.danger, hull: S.ship.hull, shield, fuel: S.fuel, tank: w.tank, credits: S.credits, cargo: { ...S.cargo }, used: cargoUsed(), fracht: w.fracht,
       netz: netzSysteme(), total: TOTAL, nodes: netzListe().map(n => ({ ...n, stufe: klonStufe(n), sysName: SYS[n.sys].name, danger: SYS[n.sys].danger, leistung: ernterAngriff(S, n.sys) ? `WIRD ANGEGRIFFEN · ${uhr(ernterAngriff(S, n.sys).t)}` : sondeLeistung(G, S, n, w).text })), ernter: S.ernter, auftraege: S.auftraege.map(m => m.text), erfolge: SONDE_ERFOLGE.map(e => ({ name: e.name, text: e.text, lohn: e.lohn, ok: !!S.erfolge[e.id] })), chronik: S.artefakte.map(a => ERBAUER.find(e => e.art === a)), finale: !!S.finale, gedenken: S.gedenken, waffe: waffe(), waffen: waffenFrei(), klone: S.nodes.length, lager: S.lager, log: S.log.slice(-6), mode, kosten: sondeKosten(w) }),
+    ansicht, zeile, jetzt, nimm: k => { if (mode === 'wahl' && wahlT > 0.35) wahlNehmen(k); },
     tagStatus, tagesPruefung, evo: () => MODULE.filter(m => mod(m.id)).map(m => ({ ...m, stufe: mod(m.id), farbe: catColor[m.cat] })),
     test: () => ({ bul, zeitlupe: () => zeitlupe, art: (a, x, y) => { const lv = 2; pir.push({ x, y, vx: 0, vy: 0, a: 0, hp: 15, max: 15, sp: 210, dmg: 10, rate: 1.1, cd: 0.3, lv, strafe: 1, art: a }); }, S, sys, ast, pir, pick, mode, build, dockT, station, turm, mutter, wracks, komet, kombo, parts }), goto: i => betreten(i, SYS[i].nb[0]), // für Testprogramme
     kill: typ => { if (typ === 'turm' && turm) schaden({ o: turm, typ: 'turm' }, 1e9); if (typ === 'mutter' && mutter) schaden({ o: mutter, typ: 'mutter' }, 1e9); if (typ === 'drohnen') for (const p of pir.slice()) if (p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); if (typ === 'piraten') for (const p of pir.slice()) if (!p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); },

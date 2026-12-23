@@ -19,7 +19,8 @@ function makeKreis(canvas, opt) {
   const members = cats.map(cat => games.map((g, i) => g.cat === cat.id ? i : -1).filter(i => i >= 0));
   const catIndexOf = gi => cats.findIndex(c => c.id === games[gi].cat);
   // Kategorie-Mandala: Ringe und Winkel
-  const RING = Array.from({ length: LV }, (_, l) => 98 + l * (238 - 98) / (LV - 1));
+  const hand = matchMedia('(pointer: coarse)').matches; // Handy: keine Kleinschrift im Kreis, dafür größere Ringe; die Texte stehen im Blatt
+  const RING = Array.from({ length: LV }, (_, l) => 98 + l * ((hand ? 326 : 238) - 98) / (LV - 1));
   const NAME_R = 254;
   const angCat = (ci, j) => -Math.PI / 2 + (j + 0.5) * Math.PI * 2 / members[ci].length;
   const posCat = (ci, j, l) => [C + Math.cos(angCat(ci, j)) * RING[l], C + Math.sin(angCat(ci, j)) * RING[l]];
@@ -47,7 +48,7 @@ function makeKreis(canvas, opt) {
       return c >= 0 ? { cat: c } : null;
     }
     if (d < HUB) return { hub: true };
-    let best = null, bd = 12;
+    let best = null, bd = hand ? 18 : 12;
     members[ci].forEach((g, j) => { for (let l = 0; l < LV; l++) { const [px, py] = posCat(ci, j, l), dd = Math.hypot(px - x, py - y); if (dd < bd) { bd = dd; best = { g, l }; } } });
     if (!best && d < NAME_R + 80) { // Speiche oder Namensschild: Spiel wählen
       let bj = 0, ba = 9; members[ci].forEach((g, j) => { const da = Math.abs(((a - angCat(ci, j) + Math.PI * 3) % (Math.PI * 2)) - Math.PI); if (da < ba) { ba = da; bj = j; } });
@@ -122,8 +123,8 @@ function makeKreis(canvas, opt) {
       cx.fillStyle = g; cx.beginPath(); cx.arc(C, C, CAT_R - 12, a0, a1); cx.arc(C, C, HUB + 6, a1, a0, true); cx.closePath(); cx.fill();
       cx.strokeStyle = cat.color + (isSel ? 'cc' : '55'); cx.lineWidth = isSel ? 2 : 1; cx.beginPath(); cx.arc(C, C, CAT_R - 12, a0 + 0.01, a1 - 0.01); cx.stroke();
       { const m = (a0 + a1) / 2; wappen(c, C + Math.cos(m) * 196, C + Math.sin(m) * 196, isSel ? 34 : 30, isSel ? 0.75 : 0.4); }
-      textOnArc(cat.name.toUpperCase(), CAT_R, a0, a1, cat.color, isSel ? 13 : 11);
-      if (cat.ship) textOnArc('TRAINIERT ' + shipOf(c).toUpperCase(), 316, a0, a1, '#ffffff', 9, isSel ? 0.85 : 0.5);
+      textOnArc(cat.name.toUpperCase(), CAT_R, a0, a1, cat.color, hand ? (isSel ? 25 : 22) : isSel ? 13 : 11);
+      if (cat.ship && !hand) textOnArc('TRAINIERT ' + shipOf(c).toUpperCase(), 316, a0, a1, '#ffffff', 9, isSel ? 0.85 : 0.5);
       for (const gi of members[c]) {
         const a = angAll[gi], p = prog(gi), r0 = HUB + 8, rMax = 300;
         cx.strokeStyle = 'rgba(255,255,255,0.09)'; cx.lineWidth = 1;
@@ -143,8 +144,8 @@ function makeKreis(canvas, opt) {
     cx.save(); cx.shadowColor = '#ffffff'; cx.shadowBlur = 16; cx.fillStyle = 'rgba(255,255,255,0.16)'; cx.fill(); cx.strokeStyle = 'rgba(255,255,255,0.8)'; cx.lineWidth = 1.5; cx.stroke(); cx.restore();
     cats.forEach((cat, c) => { const a = (catArc[c][0] + catArc[c][1]) / 2, r = 28 + fr[c] * (HUB - 36); cx.fillStyle = cat.color; cx.beginPath(); cx.arc(Math.cos(a) * r, Math.sin(a) * r, 3.5, 0, 7); cx.fill(); });
     const total = games.reduce((s, g, i) => s + prog(i), 0), all = N * LV;
-    cx.font = '600 15px "IBM Plex Mono", monospace'; cx.textAlign = 'center'; cx.fillStyle = '#ffffff'; cx.fillText(`${Math.round(total / all * 100)} %`, 0, 5);
-    cx.font = '9px "IBM Plex Mono", monospace'; cx.fillStyle = 'rgba(255,255,255,0.6)'; cx.fillText(`${total} / ${all}`, 0, 19);
+    cx.font = `600 ${hand ? 27 : 15}px "IBM Plex Mono", monospace`; cx.textAlign = 'center'; cx.fillStyle = '#ffffff'; cx.fillText(`${Math.round(total / all * 100)} %`, 0, hand ? 9 : 5);
+    if (!hand) cx.font = '9px "IBM Plex Mono", monospace'; if (!hand) { cx.fillStyle = 'rgba(255,255,255,0.6)'; cx.fillText(`${total} / ${all}`, 0, 19); }
     cx.restore();
     cx.restore();
   }
@@ -167,6 +168,7 @@ function makeKreis(canvas, opt) {
         else if (l === p) { const pulse = 0.5 + 0.5 * Math.sin(t * 3 + gi); cx.strokeStyle = cat.color; cx.globalAlpha = alpha * (0.5 + 0.5 * pulse); cx.lineWidth = 2; cx.beginPath(); cx.arc(x, y, r + pulse * 2, 0, 7); cx.stroke(); cx.globalAlpha = alpha; }
         else { cx.fillStyle = 'rgba(255,255,255,0.2)'; cx.beginPath(); cx.arc(x, y, 1.8, 0, 7); cx.fill(); }
       }
+      if (hand) return;
       const left = Math.cos(a) < -0.01;
       cx.save(); cx.translate(C + Math.cos(a) * NAME_R, C + Math.sin(a) * NAME_R); cx.rotate(left ? a + Math.PI : a);
       cx.font = `${isSel ? 600 : 400} ${isSel ? 12 : 10}px "IBM Plex Mono", monospace`; cx.textAlign = left ? 'right' : 'left'; cx.textBaseline = 'middle';
@@ -194,6 +196,7 @@ function makeKreis(canvas, opt) {
     const fr = fracOf(ci);
     cx.strokeStyle = 'rgba(255,255,255,0.15)'; cx.lineWidth = 4; cx.beginPath(); cx.arc(0, 0, HUB - 8, 0, 7); cx.stroke();
     cx.save(); cx.shadowColor = cat.color; cx.shadowBlur = 12; cx.strokeStyle = cat.color; cx.beginPath(); cx.arc(0, 0, HUB - 8, -Math.PI / 2, -Math.PI / 2 + fr * Math.PI * 2); cx.stroke(); cx.restore();
+    if (hand) { cx.font = '600 27px "IBM Plex Mono", monospace'; cx.fillStyle = '#ffffff'; cx.fillText(`${Math.round(fr * 100)} %`, 0, 9); cx.restore(); cx.restore(); return; }
     cx.font = '600 11px "IBM Plex Mono", monospace'; cx.fillStyle = cat.color; cx.fillText(cat.name.toUpperCase(), 0, -16);
     if (cat.ship) { cx.font = '9px "IBM Plex Mono", monospace'; cx.fillStyle = 'rgba(255,255,255,0.85)'; cx.fillText('→ ' + shipOf(ci), 0, -3); }
     cx.font = '600 15px "IBM Plex Mono", monospace'; cx.fillStyle = '#ffffff'; cx.fillText(`${Math.round(fr * 100)} %`, 0, 16);
@@ -228,7 +231,7 @@ function makeKreis(canvas, opt) {
       background((t * 4) % 360);
       if (zoom < 0.99) drawAll(1 - zoom, 1 + zoom * 0.35);
       if (zoom > 0.01) drawCat(zoom, 0.75 + zoom * 0.25);
-      if (msgT > 0) { cx.font = '600 13px "IBM Plex Mono", monospace'; cx.textAlign = 'center'; cx.fillStyle = 'rgba(0,0,0,0.6)'; cx.fillRect(C - 240, S - 46, 480, 26); cx.fillStyle = '#fff'; cx.fillText(msg, C, S - 28); }
+      if (msgT > 0 && !hand) { cx.font = '600 13px "IBM Plex Mono", monospace'; cx.textAlign = 'center'; cx.fillStyle = 'rgba(0,0,0,0.6)'; cx.fillRect(C - 240, S - 46, 480, 26); cx.fillStyle = '#fff'; cx.fillText(msg, C, S - 28); }
       cx.textAlign = 'left'; cx.globalAlpha = 1;
     }
   };
