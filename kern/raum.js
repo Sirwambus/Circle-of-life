@@ -275,7 +275,7 @@ function makeRaum(opt) {
       if (ruine && ruine.sys === r.sys) ruine.offen = true;
       w = werteMit(); shield = Math.min(shield, w.schild);
       log(`Fragment ${S.artefakte.length} von ${ERBAUER.length}: „${e.titel}“. Artefakt: ${e.artName}.`, '#ffd86b');
-      geschichte = { titel: `Fragment ${S.artefakte.length} / ${ERBAUER.length} · ${e.titel}`, text: e.text, extra: `Artefakt gefunden: ${e.artName} – ${e.artText}` };
+      geschichte = { nr: ERBAUER.indexOf(e), titel: `Fragment ${S.artefakte.length} / ${ERBAUER.length} · ${e.titel}`, text: e.text, extra: `Artefakt gefunden: ${e.artName} – ${e.artText}` };
       if (finaleBereit()) geschichte.extra2 = 'Alle Fragmente sind gefunden. Die letzte Tür wartet bei Sol.';
       mode = 'geschichte'; Klang.chord(); save();
     });
@@ -295,21 +295,37 @@ function makeRaum(opt) {
     const E = S.ernter, frei = E.sys.length;
     if (!E.besiegt) { E.besiegt = true; E.friedlich = true; E.sys = []; E.angriffe = []; }
     log('Die letzte Tür ist offen. Die Ernter beginnen wieder zu säen.', '#ffd86b');
-    geschichte = { titel: ERBAUER_FINALE.titel, text: ERBAUER_FINALE.text, extra: frei ? `${frei} Systeme der Ernter sind frei. Die Galaxie gehört allen.` : 'Die Galaxie gehört allen.', ende: true };
+    geschichte = { nr: ERBAUER.length, titel: ERBAUER_FINALE.titel, text: ERBAUER_FINALE.text, extra: frei ? `${frei} Systeme der Ernter sind frei. Die Galaxie gehört allen.` : 'Die Galaxie gehört allen.', ende: true };
     mode = 'geschichte'; Klang.chord(); save();
   }
   function updateGeschichte(dt) { geschichte.t = (geschichte.t || 0) + dt; if ((pressed.action || pressed.menu || pressed.use) && geschichte.t > 1) { mode = 'flug'; geschichte = null; } }
   function drawGeschichte(c) {
-    const g = geschichte; c.fillStyle = 'rgba(4,2,14,0.94)'; c.fillRect(0, 0, W, H);
-    c.save(); c.translate(W / 2, 92); c.rotate(t * 0.15); c.strokeStyle = 'rgba(255,216,107,0.6)'; c.lineWidth = 1.5;
-    for (let k = 0; k < 6; k++) { c.rotate(Math.PI / 3); c.beginPath(); c.ellipse(14, 0, 14, 5, 0, 0, 7); c.stroke(); } c.restore();
-    label(c, g.titel.toUpperCase(), W / 2, 136, '#ffd86b', 'center', 13);
-    c.font = '600 12px "IBM Plex Mono", monospace'; let line = '', y = 170; const out = [];
-    for (const word of g.text.split(' ')) { if (c.measureText(line + word).width > 540 && line) { out.push(line.trim()); line = ''; } line += word + ' '; } out.push(line.trim());
+    const g = geschichte, img = Bilder.geschichte(g.nr);
+    if (!img) c.fillStyle = 'rgba(4,2,14,0.94)', c.fillRect(0, 0, W, H);
+    c.font = '600 12px "IBM Plex Mono", monospace'; let line = ''; const out = [], maxW = 540;
+    for (const word of g.text.split(' ')) { if (c.measureText(line + word).width > maxW && line) { out.push(line.trim()); line = ''; } line += word + ' '; } out.push(line.trim());
+    let y = 170, ty = 136;
+    if (img) {
+      // Bild oben, nach unten in Dunkelheit verlaufend; der Text steht unten auf dem dunklen Teil
+      const blockH = out.length * 18 + (g.extra ? 14 : 0) + (g.extra2 ? 16 : 0);
+      y = Math.max(176, H - 52 - blockH); ty = y - 30;
+      const ih = W * img.height / img.width, a = clamp((g.t || 0) * 1.6, 0, 1);
+      c.globalAlpha = a; c.drawImage(img, 0, 0, W, ih); c.globalAlpha = 1;
+      const bg = 'rgba(3,2,12,', fade = (x0, y0, x1, y1, stops) => { const gr = c.createLinearGradient(x0, y0, x1, y1); for (const [o, al] of stops) gr.addColorStop(o, bg + al + ')'); return gr; };
+      c.fillStyle = fade(0, ty - 80, 0, ty + 6, [[0, 0], [1, 0.9]]); c.fillRect(0, ty - 80, W, 86);
+      c.fillStyle = bg + '0.9)'; c.fillRect(0, ty + 6, W, H - ty);
+      c.fillStyle = fade(0, 0, 0, 34, [[0, 1], [1, 0]]); c.fillRect(0, 0, W, 34);
+      c.fillStyle = fade(0, 0, 48, 0, [[0, 1], [1, 0]]); c.fillRect(0, 0, 48, H);
+      c.fillStyle = fade(W - 48, 0, W, 0, [[0, 0], [1, 1]]); c.fillRect(W - 48, 0, 48, H);
+    } else {
+      c.save(); c.translate(W / 2, 92); c.rotate(t * 0.15); c.strokeStyle = 'rgba(255,216,107,0.6)'; c.lineWidth = 1.5;
+      for (let k = 0; k < 6; k++) { c.rotate(Math.PI / 3); c.beginPath(); c.ellipse(14, 0, 14, 5, 0, 0, 7); c.stroke(); } c.restore();
+    }
+    label(c, g.titel.toUpperCase(), W / 2, ty, '#ffd86b', 'center', 13);
     out.forEach(l => { label(c, l, W / 2, y, '#ffffff', 'center', 12); y += 18; });
-    if (g.extra) label(c, g.extra, W / 2, y + 14, '#7dffb0', 'center', 10);
-    if (g.extra2) label(c, g.extra2, W / 2, y + 30, '#c58bff', 'center', 10);
-    if ((g.t || 0) > 1) label(c, g.ende ? 'Leertaste: weiterfliegen · Danke fürs Spielen!' : 'Leertaste: weiter', W / 2, H - 24, 'rgba(255,255,255,0.6)', 'center', 10);
+    if (g.extra) label(c, g.extra, W / 2, y + 14 - (img ? 4 : 0), '#7dffb0', 'center', 10);
+    if (g.extra2) label(c, g.extra2, W / 2, y + 30 - (img ? 4 : 0), '#c58bff', 'center', 10);
+    if ((g.t || 0) > 1) label(c, g.ende ? 'Leertaste: weiterfliegen · Danke fürs Spielen!' : 'Leertaste: weiter', W / 2, H - 16, 'rgba(255,255,255,0.6)', 'center', 10);
   }
   // Bewusstsein in einen Klon übertragen (Schnellreise). Metall und Kristall wandern ins Netzlager.
   function uebertragen(n) {
@@ -877,9 +893,14 @@ function makeRaum(opt) {
     // ---- Hintergrund: Nebel, Sterne, Staub ----
     c.fillStyle = '#03030a'; c.fillRect(0, 0, W, H);
     const h0 = sys.seed % 360, hues = besetzt ? [285, 110, 268] : [h0, (h0 + 70 + sys.seed % 80) % 360, (sys.seed * 7) % 360];
-    const tile = Grafik.nebel(sys.seed + (besetzt ? 1 : 0), hues, nebel ? 2.4 : besetzt ? 1.7 : 1), TS = 1024;
+    // Gemalter Hintergrund (pro System per Seed gewählt); in Systemen der Ernter und solange er lädt der gezeichnete Nebel
+    const bild = besetzt ? null : Bilder.raum(sys.seed), TS = 1024;
     const nx = -((((cam.x * 0.07) % TS) + TS) % TS), ny = -((((cam.y * 0.07) % TS) + TS) % TS);
-    for (let x = nx; x < W; x += TS) for (let y = ny; y < H; y += TS) c.drawImage(tile, x, y, TS, TS);
+    const kacheln = img => { for (let x = nx; x < W; x += TS) for (let y = ny; y < H; y += TS) c.drawImage(img, x, y, TS, TS); };
+    if (bild) {
+      kacheln(bild);
+      if (nebel) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.6; kacheln(Grafik.nebel(sys.seed, hues, 2.4)); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
+    } else kacheln(Grafik.nebel(sys.seed + (besetzt ? 1 : 0), hues, nebel ? 2.4 : besetzt ? 1.7 : 1));
     c.globalCompositeOperation = 'lighter';
     for (const layer of starsBg) for (const s of layer) {
       const x = ((s.x - cam.x * s.par) % 1800 + 1800) % 1800 - 400, y = ((s.y - cam.y * s.par) % 1800 + 1800) % 1800 - 400;
@@ -1291,6 +1312,7 @@ function makeRaum(opt) {
       netz: netzSysteme(), total: TOTAL, nodes: netzListe().map(n => ({ ...n, stufe: klonStufe(n), sysName: SYS[n.sys].name, danger: SYS[n.sys].danger, leistung: ernterAngriff(S, n.sys) ? `WIRD ANGEGRIFFEN · ${uhr(ernterAngriff(S, n.sys).t)}` : sondeLeistung(G, S, n, w).text })), ernter: S.ernter, auftraege: S.auftraege.map(m => m.text), erfolge: SONDE_ERFOLGE.map(e => ({ name: e.name, text: e.text, lohn: e.lohn, ok: !!S.erfolge[e.id] })), chronik: S.artefakte.map(a => ERBAUER.find(e => e.art === a)), finale: !!S.finale, gedenken: S.gedenken, waffe: waffe(), waffen: waffenFrei(), klone: S.nodes.length, lager: S.lager, log: S.log.slice(-6), mode, kosten: sondeKosten(w) }),
     test: () => ({ S, sys, ast, pir, pick, mode, build, dockT, station, turm, mutter, wracks, komet, kombo, parts }), goto: i => betreten(i, SYS[i].nb[0]), // für Testprogramme
     kill: typ => { if (typ === 'turm' && turm) schaden({ o: turm, typ: 'turm' }, 1e9); if (typ === 'mutter' && mutter) schaden({ o: mutter, typ: 'mutter' }, 1e9); if (typ === 'drohnen') for (const p of pir.slice()) if (p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); if (typ === 'piraten') for (const p of pir.slice()) if (!p.ernter) schaden({ o: p, typ: 'pirat' }, 1e9); },
+    geschichte: nr => { const e = nr < ERBAUER.length ? ERBAUER[nr] : ERBAUER_FINALE; geschichte = { nr, titel: e.titel, text: e.text, extra: e.artName ? `Artefakt gefunden: ${e.artName} – ${e.artText}` : 'Die Galaxie gehört allen.', ende: nr >= ERBAUER.length }; mode = 'geschichte'; }, // für Testprogramme
     reset: () => { S = sondeNeu(); betreten(0); enter(); }
   };
 }

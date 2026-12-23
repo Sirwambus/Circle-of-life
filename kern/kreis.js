@@ -107,6 +107,11 @@ function makeKreis(canvas, opt) {
   // Welches Schiffssystem die Kategorie trainiert (alle 10 Level eine Stufe)
   const shipOf = c => cats[c].ship ? `${cats[c].ship} · Stufe ${Math.floor(members[c].reduce((s, g) => s + prog(g), 0) / 10)}` : '';
 
+  // Wappen der Kategorie (gemaltes Bild auf Schwarz, wird aufaddiert); fehlt es, bleibt die Stelle leer
+  function wappen(c, x, y, r, a) {
+    const img = Bilder.wappen(cats[c].id); if (!img) return;
+    cx.save(); cx.globalCompositeOperation = 'lighter'; cx.globalAlpha *= a; cx.drawImage(img, x - r, y - r, r * 2, r * 2); cx.restore();
+  }
   // Übersicht: alle Spiele als Strahlen
   function drawAll(alpha, scale) {
     cx.save(); cx.globalAlpha = alpha; cx.translate(C, C); cx.scale(scale, scale); cx.translate(-C, -C);
@@ -116,6 +121,7 @@ function makeKreis(canvas, opt) {
       g.addColorStop(0, cat.color + '00'); g.addColorStop(0.5, cat.color + (isSel ? '30' : '16')); g.addColorStop(1, cat.color + '06');
       cx.fillStyle = g; cx.beginPath(); cx.arc(C, C, CAT_R - 12, a0, a1); cx.arc(C, C, HUB + 6, a1, a0, true); cx.closePath(); cx.fill();
       cx.strokeStyle = cat.color + (isSel ? 'cc' : '55'); cx.lineWidth = isSel ? 2 : 1; cx.beginPath(); cx.arc(C, C, CAT_R - 12, a0 + 0.01, a1 - 0.01); cx.stroke();
+      { const m = (a0 + a1) / 2; wappen(c, C + Math.cos(m) * 196, C + Math.sin(m) * 196, isSel ? 34 : 30, isSel ? 0.75 : 0.4); }
       textOnArc(cat.name.toUpperCase(), CAT_R, a0, a1, cat.color, isSel ? 13 : 11);
       if (cat.ship) textOnArc('TRAINIERT ' + shipOf(c).toUpperCase(), 316, a0, a1, '#ffffff', 9, isSel ? 0.85 : 0.5);
       for (const gi of members[c]) {
@@ -183,6 +189,7 @@ function makeKreis(canvas, opt) {
       cx.restore();
     }
     hubBase((t * 4) % 360);
+    wappen(ci, C, C, HUB - 12, 0.45);
     cx.save(); cx.translate(C, C); cx.textAlign = 'center';
     const fr = fracOf(ci);
     cx.strokeStyle = 'rgba(255,255,255,0.15)'; cx.lineWidth = 4; cx.beginPath(); cx.arc(0, 0, HUB - 8, 0, 7); cx.stroke();

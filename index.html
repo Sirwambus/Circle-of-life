@@ -152,9 +152,22 @@
   .schronik b { color: var(--fg); }
   .slog { margin-top: 12px; display: grid; gap: 3px; font-size: 11px; line-height: 1.4; max-width: 62ch; }
   .slog p { margin: 0; color: var(--c, var(--muted)); }
+  .schronik p { display: flow-root; }
+  .schronik img.chbild { float: left; width: 104px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; margin: 2px 10px 4px 0; border: 1px solid var(--line); }
+  img.wappen { width: 1.25em; height: 1.25em; vertical-align: -0.25em; margin-right: 0.35em; mix-blend-mode: screen; }
+  #wname img.wappen { width: 1.4em; height: 1.4em; }
+  /* Startbild beim Öffnen */
+  #splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: hidden; background: #05030c; transition: opacity 0.8s ease; cursor: pointer; }
+  #splash .spbg { position: absolute; inset: -60px; background: url(bilder/titel.webp) center / cover; filter: blur(30px) brightness(0.5) saturate(1.2); }
+  #splash img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #splash .sptxt { position: absolute; left: 0; right: 0; bottom: max(28px, env(safe-area-inset-bottom, 0px)); text-align: center; pointer-events: none; }
+  #splash .sptxt b { display: block; font: 600 34px var(--mono); letter-spacing: 0.3em; color: #fff; text-shadow: 0 0 18px #c58bff, 0 0 4px #000; }
+  #splash .sptxt span { font: 600 11px var(--mono); letter-spacing: 0.24em; text-transform: uppercase; color: rgba(255,255,255,0.75); text-shadow: 0 0 6px #000; }
+  #splash.weg { opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div class="spbg"></div><img src="bilder/titel.webp" alt=""><div class="sptxt"><b>TÜREN</b><span>Kreis der Spiele</span></div></div>
 <main class="wrap">
   <header class="top">
     <div>
@@ -309,6 +322,7 @@
 <script src="welten/lenkdrachen.js"></script>
 <script src="welten/flipper.js"></script>
 <script src="welten/mondlandung.js"></script>
+<script src="kern/bilder.js"></script>
 <script src="kern/klang.js"></script>
 <script src="kern/kreis.js"></script>
 <script src="kern/grafik.js"></script>
@@ -966,17 +980,18 @@ const btnKreis = document.getElementById('btnKreis'), btnKlang = document.getEle
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
 
+const wappenImg = cat => { const src = Bilder.wappenSrc(cat.id); return src ? `<img class="wappen" src="${src}" alt="">` : ''; };
 function renderSkills() {
   $('skills').innerHTML = CATS.map(cat => {
     let d = 0, n = 0; GAMES.forEach((g, i) => { if (g.cat === cat.id) { d += doneOf(i); n += LEVELS; } });
-    return `<b style="--c:${cat.color}">${cat.name}</b><i style="--c:${cat.color};--w:${Math.round(d / n * 100)}%"></i><em>${d}/${n} · ${SONDE_SYSTEME[cat.id]} ${Math.floor(d / 10)}</em>`;
+    return `<b style="--c:${cat.color}">${wappenImg(cat)}${cat.name}</b><i style="--c:${cat.color};--w:${Math.round(d / n * 100)}%"></i><em>${d}/${n} · ${SONDE_SYSTEME[cat.id]} ${Math.floor(d / 10)}</em>`;
   }).join('');
 }
 function renderInfo(g, l, inGame) {
   const gm = GAMES[g], cat = catOf(gm), done = doneOf(g);
   const info = document.querySelector('.info'); info.style.setProperty('--cat', cat.color);
   $('wnum').textContent = `${cat.name} · trainiert ${cat.ship} · Level ${l + 1} von ${LEVELS}`; $('wnum').style.color = cat.color;
-  $('wname').textContent = gm.name;
+  $('wname').innerHTML = wappenImg(cat) + esc(gm.name);
   $('wrule').textContent = gm.rule + (gm.notes?.[l] ? ' ' + gm.notes[l] : '');
   $('levels').innerHTML = Array.from({ length: LEVELS }, (_, k) => k).map(k => `<span class="${k < done ? 'done' : k === done ? 'open' : ''}">Level ${k + 1} ${k < done ? '✓' : k === done ? '· offen' : '· gesperrt'}</span>`).join('');
   const keyList = inGame ? gm.keys.concat(gm.keys.some(([k]) => k === 'R') ? [] : [['R', 'Level neu starten']], [['Esc / M', 'zurück zum Kreis']])
@@ -996,7 +1011,7 @@ function renderCategory(c) {
   const cat = CATS[c], info = document.querySelector('.info'); info.style.setProperty('--cat', cat.color);
   let d = 0; GAMES.forEach((g, i) => { if (g.cat === cat.id) d += doneOf(i); });
   $('wnum').textContent = `Kategorie · ${d} von ${cat.games.length * LEVELS} Leveln`; $('wnum').style.color = cat.color;
-  $('wname').textContent = cat.name;
+  $('wname').innerHTML = wappenImg(cat) + esc(cat.name);
   $('wrule').textContent = `${cat.about} Trainiert am Schiff: ${cat.ship}, Stufe ${Math.floor(d / 10)} – ${SONDE_SYSTEM_TEXT[cat.id]}. Alle 10 geschafften Level gibt es eine Stufe mehr.`;
   $('levels').innerHTML = GAMES.map((g, i) => g.cat === cat.id ? `<span class="${doneOf(i) === LEVELS ? 'done' : doneOf(i) ? 'open' : ''}">${esc(g.name)} ${doneOf(i)}/${LEVELS}</span>` : '').join('');
   $('wkeys').innerHTML = [['← →', 'Kategorie wählen'], ['Leertaste / ↑', 'Kategorie öffnen'], ['Maus / Touch', 'Sektor antippen']].map(([k, t]) => `<kbd>${esc(k)}</kbd><span>${esc(t)}</span>`).join('');
@@ -1037,8 +1052,9 @@ function showRaum() {
   phase = 'raum'; stage.classList.remove('kreis'); mapCv.hidden = true; cv.hidden = false;
   btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Kreis der Spiele'; btnSonde.hidden = true; sondeUi(true);
   $('tag').textContent = 'Eine Von-Neumann-Sonde. Ihr Geist trainiert im Kreis der Spiele.';
-  Klang.setLevel(0.75); raum.enter(); renderRaum(true); fitView();
+  Klang.setLevel(0.75); Bilder.vorladen(); raum.enter(); renderRaum(true); fitView();
 }
+const chronikBild = nr => { const src = Bilder.geschichteKlein(nr); return src ? `<img class="chbild" src="${src}" alt="" loading="lazy">` : ''; };
 function renderRaum(full) {
   const st = raum.status(), info = document.querySelector('.info'); info.style.setProperty('--cat', '#7dffb0');
   $('wnum').textContent = `Sonde · ${st.sys}`; $('wnum').style.color = '#7dffb0';
@@ -1052,8 +1068,8 @@ function renderRaum(full) {
   $('slog').innerHTML = st.log.slice().reverse().map(e => `<p style="--c:${e.col}">${esc(e.text)}</p>`).join('');
   const RF = { bergbau: '#ffd23f', handel: '#2fd4a5', wache: '#ff6b9a', pionier: '#9b6bff' };
   const chronik = `<h3>Chronik der Erbauer · ${st.chronik.length} / ${ERBAUER.length} Fragmente</h3>`
-    + (st.chronik.length ? st.chronik.map(e => `<p><b>${esc(e.titel)}.</b> ${esc(e.text)} <i>Artefakt: ${esc(e.artName)} – ${esc(e.artText)}</i></p>`).join('') : '<p>Noch keine Ruine geöffnet. In sieben Systemen liegen Ruinen der Erbauer – ihre Tore öffnen sich nur mit einem Spiel aus dem Kreis.</p>')
-    + (st.finale ? `<p><b>${esc(ERBAUER_FINALE.titel)}.</b> ${esc(ERBAUER_FINALE.text)}</p>` : '')
+    + (st.chronik.length ? st.chronik.map(e => `<p>${chronikBild(ERBAUER.indexOf(e))}<b>${esc(e.titel)}.</b> ${esc(e.text)} <i>Artefakt: ${esc(e.artName)} – ${esc(e.artText)}</i></p>`).join('') : '<p>Noch keine Ruine geöffnet. In sieben Systemen liegen Ruinen der Erbauer – ihre Tore öffnen sich nur mit einem Spiel aus dem Kreis.</p>')
+    + (st.finale ? `<p>${chronikBild(ERBAUER.length)}<b>${esc(ERBAUER_FINALE.titel)}.</b> ${esc(ERBAUER_FINALE.text)}</p>` : '')
     + `<h3>Erfolge · ${st.erfolge.filter(e => e.ok).length} / ${st.erfolge.length}</h3><div class="lv">${st.erfolge.map(e => `<span class="${e.ok ? 'done' : ''}" title="${esc(e.text)}">${e.ok ? '✓ ' : ''}${esc(e.name)}${e.ok ? '' : ' · ' + esc(e.text)}</span>`).join('')}</div><p></p>`
     + (st.gedenken.length ? `<p><b>In Erinnerung:</b> ${st.gedenken.map(g => `${esc(g.name)} (Stufe ${g.stufe}, ${g.min} min, ${esc(g.sys)})`).join(', ')}</p>` : '');
   if ($('schronik').dataset.html !== chronik) { $('schronik').innerHTML = chronik; $('schronik').dataset.html = chronik; }
@@ -1204,6 +1220,13 @@ function start(data) {
   if (data?.map) showMap(); else showRaum();
   requestAnimationFrame(frame);
 }
+// Startbild: verschwindet nach gut zwei Sekunden oder beim ersten Tippen
+(() => {
+  const sp = $('splash'); if (!sp) return;
+  const weg = () => { if (sp.classList.contains('weg')) return; sp.classList.add('weg'); setTimeout(() => sp.remove(), 900); };
+  if (window.claude?.hot?.data) return sp.remove();
+  setTimeout(weg, 2400); sp.addEventListener('pointerdown', weg); addEventListener('keydown', weg, { once: true });
+})();
 window.claude?.hot?.snapshot?.(() => { raum.save(); return { gi: kreis.sel().g, li: kreis.sel().l, cat: kreis.mode() === 'cat', map: phase !== 'raum' }; });
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 </script>
