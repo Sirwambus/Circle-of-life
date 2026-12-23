@@ -39,7 +39,23 @@ const Klang = (() => {
     if (pan) { pan.pan.value = Math.random() * 1.6 - 0.8; g.connect(pan).connect(bus); } else g.connect(bus);
     o.start(time); o2.start(time); o.stop(time + dur + 0.1); o2.stop(time + dur + 0.1);
   }
+  // Kampfmusik: Schlagwerk und Bass, die mit der Zahl der Gegner nahtlos ein- und ausblenden (120 Schläge pro Minute)
+  let kStaerke = 0, kZiel = 0, kBus = null, kSchritt = 0, kNaechst = 0, rausch = null;
+  const BASS = [73.42, 73.42, 87.31, 73.42, 73.42, 98.0, 87.31, 65.41];
+  function schlag(time, von, nach, vol, dur, typ = 'sine') { const o = ac.createOscillator(), g = ac.createGain(); o.type = typ; o.frequency.setValueAtTime(von, time); o.frequency.exponentialRampToValueAtTime(nach, time + dur * 0.6); g.gain.setValueAtTime(vol, time); g.gain.exponentialRampToValueAtTime(0.0001, time + dur); o.connect(g).connect(kBus); o.start(time); o.stop(time + dur + 0.02); }
+  function zisch(time, vol) { const q = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); q.buffer = rausch; f.type = 'highpass'; f.frequency.value = 6500; g.gain.setValueAtTime(vol, time); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.05); q.connect(f).connect(g).connect(kBus); q.start(time); q.stop(time + 0.07); }
+  function kampfTick() {
+    kStaerke += (kZiel - kStaerke) * (kZiel > kStaerke ? 0.02 : 0.006); if (kStaerke < 0.03) { kNaechst = 0; return; }
+    if (!kBus) { kBus = ac.createGain(); kBus.connect(master); rausch = ac.createBuffer(1, ac.sampleRate * 0.1, ac.sampleRate); const d = rausch.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    kBus.gain.value = Math.min(1, kStaerke * 1.3); if (!kNaechst || kNaechst < ac.currentTime) kNaechst = ac.currentTime + 0.06;
+    while (kNaechst < ac.currentTime + 0.25) {
+      const k = kSchritt % 16, z = kNaechst; if (k % 4 === 0) schlag(z, 130, 42, 0.5, 0.24); if (kStaerke > 0.35 && k % 8 === 4) zisch(z, 0.16); if (kStaerke > 0.5 && k % 2) zisch(z, 0.05);
+      if (k % 2 === 0) { const f = BASS[Math.floor(kSchritt / 4) % 8] * (k % 8 === 6 ? 2 : 1); schlag(z, f, f * 0.995, 0.13, 0.2, 'triangle'); } if (kStaerke > 0.65 && k % 4 === 2) schlag(z, SCALE[(kSchritt * 5 >> 2) % 7 + 3], SCALE[(kSchritt * 5 >> 2) % 7 + 3], 0.03, 0.22, 'sawtooth');
+      kSchritt++; kNaechst += 0.125;
+    }
+  }
   return {
+    kampf(x) { kZiel = x; },
     get on() { return on; },
     toggle() {
       try {
@@ -55,6 +71,7 @@ const Klang = (() => {
     setLevel(x) { level = x; if (ac && on) { master.gain.cancelScheduledValues(ac.currentTime); master.gain.linearRampToValueAtTime(0.55 * x, ac.currentTime + 1.5); } },
     tick() {
       if (!ac || !on) return;
+      kampfTick();
       while (nextBell < ac.currentTime + 0.4) {
         bell(nextBell, SCALE[Math.floor(Math.random() * SCALE.length)], 0.03 + Math.random() * 0.04, 3 + Math.random() * 3);
         nextBell += 0.7 + Math.random() * 2.6;

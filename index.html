@@ -46,6 +46,7 @@
     border: 1px solid var(--line); background: var(--panel); color: var(--fg);
   }
   .tools button b { font-weight: 600; }
+  .lichtKnopf { font: inherit; color: inherit; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.25); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
   .tools button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 18px rgba(242,184,75,0.25); }
   .tools button:focus-visible, .ctl button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .lv { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -178,6 +179,7 @@
       <button id="btnSonde" type="button" hidden><b>✦</b><span> Zur Sonde</span></button>
       <button id="btnKreis" type="button" hidden><b>◎</b><span> Zum Kreis</span></button>
       <button id="btnKlang" type="button" aria-pressed="false"><b>♪</b><span> Klang an</span></button>
+      <button id="btnTag" type="button" hidden aria-label="Tagesprüfung"><b>☀</b><span> Tagesprüfung</span></button>
       <button id="btnInfo" type="button" aria-label="Infos zeigen">ⓘ</button>
     </div>
   </header>
@@ -327,6 +329,9 @@
 <script src="kern/kreis.js"></script>
 <script src="kern/grafik.js"></script>
 <script src="kern/sonde.js"></script>
+<script src="kern/evolution.js"></script>
+<script src="kern/schiffe.js"></script>
+<script src="kern/licht.js"></script>
 <script src="kern/raum.js"></script>
 <script>
 /* =====================================================================
@@ -1019,7 +1024,7 @@ function renderCategory(c) {
 }
 
 function showMap() {
-  phase = 'map'; stage.classList.add('kreis'); mapCv.hidden = false; cv.hidden = true; btnKreis.hidden = true; btnSonde.hidden = false; sondeUi(false);
+  phase = 'map'; stage.classList.add('kreis'); mapCv.hidden = false; cv.hidden = true; btnKreis.hidden = true; btnSonde.hidden = false; sondeUi(false); tagUi(true);
   $('tag').textContent = 'Der Kreis der Spiele trainiert die Sonde. Zehn Ringe: innen leicht, außen schwer.';
   Klang.setLevel(1);
   if (kreis.mode() === 'cat') { const s = kreis.sel(); renderInfo(s.g, s.l, false); } else renderCategory(kreis.cat());
@@ -1031,14 +1036,20 @@ function startLevel(g, l, cb) {
   tuerCb = cb || null;
   gi = g; li = l; world = GAMES[g].make(catOf(GAMES[g]).color, l);
   phase = 'intro'; pt = 0;
-  stage.classList.remove('kreis'); mapCv.hidden = true; cv.hidden = false; btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Zum Kreis'; btnSonde.hidden = true; sondeUi(false);
+  stage.classList.remove('kreis'); mapCv.hidden = true; cv.hidden = false; btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Zum Kreis'; btnSonde.hidden = true; sondeUi(false); tagUi(false);
   Klang.setLevel(GAMES[g].name === 'Takt' ? 0 : 0.35);
   renderInfo(g, l, true); fitView();
 }
 btnKreis.addEventListener('click', () => { if (tuerCb && phase !== 'raum') return tuerZurueck(false); showMap(); btnKreis.blur(); });
 function tuerZurueck(ok) { const cb = tuerCb; tuerCb = null; showRaum(); cb(ok); }
 btnSonde.addEventListener('click', () => { showRaum(); btnSonde.blur(); });
+$('schronik').addEventListener('click', e => { if (e.target.closest('.lichtKnopf')) { Licht.setzen(!Licht.an); renderRaum(false); } });
 $('btnInfo').addEventListener('click', () => { document.body.classList.toggle('infoOpen'); $('btnInfo').blur(); });
+
+// Tagesprüfung: im Kreis zu starten, solange sie heute noch offen ist
+const btnTag = $('btnTag');
+btnTag.addEventListener('click', () => { btnTag.blur(); raum.tagesPruefung(); });
+function tagUi(on) { const t = on ? raum.tagStatus() : null; btnTag.hidden = !on || t.fertig; if (t && !t.fertig) btnTag.lastChild.textContent = ' Tagesprüfung' + (t.serie ? ` · Serie ${t.serie}` : ''); }
 
 /* ---------- Die Sonde im All ---------- */
 const skillOf = id => GAMES.reduce((a, g, i) => a + (g.cat === id ? doneOf(i) : 0), 0);
@@ -1050,7 +1061,7 @@ let raumUiT = 0;
 function sondeUi(on) { document.body.classList.toggle('raum', on); document.querySelector('.acts [data-k="reset"]').textContent = on ? '⚡' : 'R'; $('sondeBtns').hidden = !on; $('slog').hidden = !on; $('snetz').hidden = !on; $('schronik').hidden = !on; }
 function showRaum() {
   phase = 'raum'; stage.classList.remove('kreis'); mapCv.hidden = true; cv.hidden = false;
-  btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Kreis der Spiele'; btnSonde.hidden = true; sondeUi(true);
+  btnKreis.hidden = false; btnKreis.lastChild.textContent = ' Kreis der Spiele'; btnSonde.hidden = true; sondeUi(true); tagUi(false);
   $('tag').textContent = 'Eine Von-Neumann-Sonde. Ihr Geist trainiert im Kreis der Spiele.';
   Klang.setLevel(0.75); Bilder.vorladen(); raum.enter(); renderRaum(true); fitView();
 }
@@ -1067,7 +1078,8 @@ function renderRaum(full) {
     + (st.auftraege.length ? ` Aufträge: ${st.auftraege.join(' · ')}.` : '');
   $('slog').innerHTML = st.log.slice().reverse().map(e => `<p style="--c:${e.col}">${esc(e.text)}</p>`).join('');
   const RF = { bergbau: '#ffd23f', handel: '#2fd4a5', wache: '#ff6b9a', pionier: '#9b6bff' };
-  const chronik = `<h3>Chronik der Erbauer · ${st.chronik.length} / ${ERBAUER.length} Fragmente</h3>`
+  const evo = raum.evo(), chronik = `<h3>Evolution · ${evo.length} Module</h3>` + (evo.length ? `<div class="lv">${evo.map(m => `<span class="sys" style="--c:${m.farbe}" title="${esc(m.text[m.stufe - 1])}">${esc(m.name)} ${'I'.repeat(m.stufe)}</span>`).join('')}</div>` : '<p>Besiege Piraten und zerschieß Asteroiden. Mit genug Erfahrung wählst du ein neues Modul.</p>')
+    + `<p></p><p><button type="button" class="lichtKnopf">Lichteffekte: ${Licht.an ? 'an' : 'aus'}</button></p><h3>Chronik der Erbauer · ${st.chronik.length} / ${ERBAUER.length} Fragmente</h3>`
     + (st.chronik.length ? st.chronik.map(e => `<p>${chronikBild(ERBAUER.indexOf(e))}<b>${esc(e.titel)}.</b> ${esc(e.text)} <i>Artefakt: ${esc(e.artName)} – ${esc(e.artText)}</i></p>`).join('') : '<p>Noch keine Ruine geöffnet. In sieben Systemen liegen Ruinen der Erbauer – ihre Tore öffnen sich nur mit einem Spiel aus dem Kreis.</p>')
     + (st.finale ? `<p>${chronikBild(ERBAUER.length)}<b>${esc(ERBAUER_FINALE.titel)}.</b> ${esc(ERBAUER_FINALE.text)}</p>` : '')
     + `<h3>Erfolge · ${st.erfolge.filter(e => e.ok).length} / ${st.erfolge.length}</h3><div class="lv">${st.erfolge.map(e => `<span class="${e.ok ? 'done' : ''}" title="${esc(e.text)}">${e.ok ? '✓ ' : ''}${esc(e.name)}${e.ok ? '' : ' · ' + esc(e.text)}</span>`).join('')}</div><p></p>`
@@ -1080,10 +1092,11 @@ function renderRaum(full) {
   if (!full) return;
   const wv = raum.werte();
   $('levels').innerHTML = CATS.map(c => `<span class="sys" style="--c:${c.color}">${SONDE_SYSTEME[c.id]} · Stufe ${wv.stufe[c.id]}</span>`).join('');
-  $('wkeys').innerHTML = [['← →', 'drehen'], ['↑ / ↓', 'Schub / bremsen'], ['Leertaste', 'schießen'], ['R', 'Impuls: Ausweichsprung'], ['Q', 'Waffe wechseln'], ['E', 'andocken'], ['B', 'replizieren'], ['G', 'Sternenkarte'], ['N', 'Netz: Sonden, Bewusstsein übertragen'], ['K', 'Kreis der Spiele: Upgrades'], ['Esc', 'Fenster schließen']]
+  $('wkeys').innerHTML = [['← →', 'drehen'], ['↑ / ↓', 'Schub / bremsen'], ['Leertaste', 'schießen'], ['R', 'Impuls: im letzten Moment durch Schüsse springen lenkt sie um'], ['Q', 'Waffe wechseln'], ['E', 'andocken'], ['B', 'replizieren'], ['G', 'Sternenkarte'], ['N', 'Netz: Sonden, Bewusstsein übertragen'], ['K', 'Kreis der Spiele: Upgrades'], ['Esc', 'Fenster schließen']]
     .map(([a, b]) => `<kbd>${esc(a)}</kbd><span>${esc(b)}</span>`).join('');
   renderSkills();
 }
+cv.addEventListener('pointerdown', e => { if (phase !== 'raum') return; const r = cv.getBoundingClientRect(); raum.tipp((e.clientX - r.left) / r.width * view.raum.w, (e.clientY - r.top) / r.height * view.raum.h); });
 btnKlang.addEventListener('click', () => { const on = Klang.toggle(); btnKlang.setAttribute('aria-pressed', on ? 'true' : 'false'); btnKlang.lastChild.textContent = on ? ' Klang aus' : ' Klang an'; btnKlang.blur(); });
 
 function update(dt) {
@@ -1110,6 +1123,7 @@ function update(dt) {
       }
     }
   }
+  if (phase !== 'raum') Klang.kampf(0);
   fx.update(dt);
   Klang.tick();
   for (const k in pressed) delete pressed[k];
