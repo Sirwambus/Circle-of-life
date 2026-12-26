@@ -2,12 +2,12 @@
    BILDER – gemalte Illustrationen aus dem Ordner bilder/.
    Sie werden erst geladen, wenn sie gebraucht werden. Solange ein Bild lädt
    oder in den Listen unten fehlt, zeichnet das Spiel wie bisher ohne Bild.
-   Neue Bilder: Datei in bilder/ ablegen, hier eintragen, in sw.js (FILES) eintragen.
+   Neue Bilder: Datei in bilder/ ablegen, hier eintragen, dann node sw-bauen.mjs ausführen.
    ===================================================================== */
 const Bilder = (() => {
-  const GESCHICHTE = [0, 2, 5, 7]; // Nummer des Fragments (0–6), 7 = Die letzte Tür
-  const RAUM = [];                 // Weltraum-Hintergründe bilder/raum/<n>.webp
-  const WAPPEN = [];               // Kategorie-IDs mit bilder/wappen/<id>.webp
+  const GESCHICHTE = [0, 1, 2, 3, 4, 5, 6, 7]; // Nummer des Fragments (0–6), 7 = Die letzte Tür
+  const RAUM = [0, 1, 2, 3, 4, 5, 6, 7];       // Weltraum-Hintergründe bilder/raum/<n>.webp
+  const WAPPEN = ['reaktion', 'tempo', 'gedaechtnis', 'logik', 'koordination', 'fokus']; // Kategorie-IDs mit bilder/wappen/<id>.webp
   const cache = {};
   function lade(src) {
     let e = cache[src];

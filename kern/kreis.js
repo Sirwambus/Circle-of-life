@@ -191,7 +191,7 @@ function makeKreis(canvas, opt) {
       cx.restore();
     }
     hubBase((t * 4) % 360);
-    wappen(ci, C, C, HUB - 12, 0.45);
+    wappen(ci, C, C, HUB - 10, 0.22);
     cx.save(); cx.translate(C, C); cx.textAlign = 'center';
     const fr = fracOf(ci);
     cx.strokeStyle = 'rgba(255,255,255,0.15)'; cx.lineWidth = 4; cx.beginPath(); cx.arc(0, 0, HUB - 8, 0, 7); cx.stroke();
